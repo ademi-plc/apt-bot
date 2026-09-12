@@ -15,15 +15,17 @@ const (
 )
 
 var (
-	ErrForbidden = errors.New("Действие доступно только владельцу")
-	ErrNotFound  = errors.New("Запись не найдена")
-	ErrConflict  = errors.New("Квартира уже забронирована на эти даты")
-	ErrState     = errors.New("Действие недоступно. Откройте актуальную карточку или начните диалог заново")
-	ErrDate      = errors.New("Введите корректную дату в формате ДД.ММ.ГГГГ ЧЧ:ММ")
-	ErrPast      = errors.New("Заезд не может быть в прошлом")
-	ErrOrder     = errors.New("Выезд должен быть строго позже заезда")
-	ErrAmount    = errors.New("Введите положительную сумму в целых рублях, например 6500")
-	ErrChoice    = errors.New("Выберите один из предложенных вариантов")
+	ErrInvite      = errors.New("Ссылка недействительна или недоступна")
+	ErrGuestAccess = errors.New("Бронь недоступна")
+	ErrForbidden   = errors.New("Действие доступно только владельцу")
+	ErrNotFound    = errors.New("Запись не найдена")
+	ErrConflict    = errors.New("Квартира уже забронирована на эти даты")
+	ErrState       = errors.New("Действие недоступно. Откройте актуальную карточку или начните диалог заново")
+	ErrDate        = errors.New("Введите корректную дату в формате ДД.ММ.ГГГГ ЧЧ:ММ")
+	ErrPast        = errors.New("Заезд не может быть в прошлом")
+	ErrOrder       = errors.New("Выезд должен быть строго позже заезда")
+	ErrAmount      = errors.New("Введите положительную сумму в целых рублях, например 6500")
+	ErrChoice      = errors.New("Выберите один из предложенных вариантов")
 )
 
 type Apartment struct {
@@ -37,6 +39,8 @@ type Booking struct {
 	Currency                       string
 	Status                         Status
 	PaymentExpiresAt               *int64
+	GuestTelegramID                *int64
+	HasInvite                      bool
 }
 type Draft struct {
 	ApartmentID                    int64

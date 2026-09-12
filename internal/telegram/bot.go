@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"strings"
 	"time"
 
 	"apt-bot/internal/config"
@@ -15,7 +14,7 @@ import (
 )
 
 // Run checks the token and starts long polling until ctx is cancelled.
-func Run(ctx context.Context, cfg config.Config, logger *slog.Logger, owner *service.Owner) error {
+func Run(ctx context.Context, cfg config.Config, logger *slog.Logger, owner *service.Owner, guest *service.Guest) error {
 	b, err := bot.New(cfg.TelegramBotToken,
 		bot.WithSkipGetMe(),
 		bot.WithNotAsyncHandlers(),
@@ -40,17 +39,13 @@ func Run(ctx context.Context, cfg config.Config, logger *slog.Logger, owner *ser
 		}
 		return fmt.Errorf("telegram initialization failed: check token and network connectivity")
 	}
-	h := handler{ownerID: cfg.OwnerTelegramID, logger: logger, owner: owner}
+	if me.Username == "" {
+		return fmt.Errorf("telegram bot username is missing")
+	}
+	h := handler{ownerID: cfg.OwnerTelegramID, logger: logger, owner: owner, guest: guest, username: me.Username}
 	b.RegisterHandlerMatchFunc(func(update *models.Update) bool { return update.Message != nil }, func(ctx context.Context, b *bot.Bot, update *models.Update) {
 		if update.Message == nil {
 			return
-		}
-		parts := strings.Fields(update.Message.Text)
-		if len(parts) > 0 && (parts[0] == "/start" || parts[0] == "/start@"+me.Username) {
-			update.Message.Text = "/start"
-		}
-		if update.Message.Text == "/cancel@"+me.Username {
-			update.Message.Text = "/cancel"
 		}
 		h.start(ctx, b, update)
 	})
@@ -76,9 +71,11 @@ type messageSender interface {
 }
 
 type handler struct {
-	ownerID int64
-	logger  *slog.Logger
-	owner   *service.Owner
+	ownerID  int64
+	logger   *slog.Logger
+	owner    *service.Owner
+	guest    *service.Guest
+	username string
 }
 
 func (h handler) start(ctx context.Context, sender messageSender, update *models.Update) {

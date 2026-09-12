@@ -17,8 +17,13 @@ import (
 func (h handler) respond(ctx context.Context, sender messageSender, user, chat int64, input string) {
 	text := "Используйте персональную ссылку бронирования"
 	var markup models.ReplyMarkup
+	input = normalizeCommand(input, h.username)
 	if user == h.ownerID {
-		view, err := h.owner.Handle(ctx, user, input)
+		ownerInput := input
+		if strings.HasPrefix(input, "/start ") {
+			ownerInput = "/start"
+		}
+		view, err := h.owner.Handle(ctx, user, ownerInput)
 		if err != nil {
 			text = "Не удалось выполнить действие. Попробуйте ещё раз или используйте /cancel."
 			for _, known := range []error{domain.ErrForbidden, domain.ErrNotFound, domain.ErrConflict, domain.ErrState, domain.ErrDate, domain.ErrPast, domain.ErrOrder, domain.ErrAmount, domain.ErrChoice} {
@@ -30,7 +35,13 @@ func (h handler) respond(ctx context.Context, sender messageSender, user, chat i
 			h.logger.Error("owner action failed", "error_type", fmt.Sprintf("%T", err))
 		} else {
 			text, markup = render(view)
+			if view.InviteToken != "" {
+				text += "\n\nПерсональная ссылка гостя:\nhttps://t.me/" + h.username + "?start=" + view.InviteToken
+			}
 		}
+	}
+	if user != h.ownerID && h.guest != nil {
+		text = h.guestResponse(ctx, user, chat, input)
 	}
 	sendCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -72,12 +83,22 @@ func render(v service.View) (string, models.ReplyMarkup) {
 	case "cancelled_dialog":
 		return "Диалог отменён", keyboard()
 	case "created":
-		return "✅ Бронь создана\n\n" + summary(v.Booking) + "\n\nПерсональную ссылку гостя добавим на следующем этапе.", keyboard()
+		return "✅ Бронь создана\n\n" + summary(v.Booking), keyboard()
+	case "invite":
+		return summary(v.Booking), keyboard()
 	case "booking_cancelled":
 		return "Бронь отменена\n\n" + summary(v.Booking), keyboard()
 	case "card":
 		if v.Booking.Status == domain.PendingPayment {
-			return summary(v.Booking), &models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{{Text: "Отменить бронь", CallbackData: fmt.Sprintf("/cancel_booking %d", v.Booking.ID)}}}}
+			rows := [][]models.InlineKeyboardButton{{{Text: "Отменить бронь", CallbackData: fmt.Sprintf("/cancel_booking %d", v.Booking.ID)}}}
+			if v.Booking.GuestTelegramID == nil {
+				label := "Создать ссылку"
+				if v.Booking.HasInvite {
+					label = "Перевыпустить ссылку"
+				}
+				rows = append(rows, []models.InlineKeyboardButton{{Text: label, CallbackData: fmt.Sprintf("/invite %d", v.Booking.ID)}})
+			}
+			return summary(v.Booking), &models.InlineKeyboardMarkup{InlineKeyboard: rows}
 		}
 		return summary(v.Booking), keyboard()
 	case "cancel_booking":

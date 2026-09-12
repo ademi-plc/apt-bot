@@ -17,7 +17,8 @@ type OwnerStorage interface {
 	Session(context.Context, int64) (*domain.Session, error)
 	SaveSession(context.Context, domain.Session) error
 	DeleteSession(context.Context, int64) error
-	Create(context.Context, domain.Session, int64) (domain.Booking, error)
+	Create(context.Context, domain.Session, int64, string) (domain.Booking, error)
+	IssueInvite(context.Context, int64, string, int64) (domain.Booking, error)
 	Bookings(context.Context, int) ([]domain.Booking, error)
 	Booking(context.Context, int64) (domain.Booking, error)
 	CancelBooking(context.Context, int64, int64, int64) error
@@ -33,12 +34,13 @@ func NewOwner(store OwnerStorage, ownerID int64) *Owner {
 }
 
 type View struct {
-	Kind       string
-	Session    *domain.Session
-	Apartments []domain.Apartment
-	Booking    domain.Booking
-	Bookings   []domain.Booking
-	Offset     int
+	Kind        string
+	Session     *domain.Session
+	Apartments  []domain.Apartment
+	Booking     domain.Booking
+	Bookings    []domain.Booking
+	Offset      int
+	InviteToken string
 }
 
 const DateLayout = "02.01.2006 15:04"
@@ -99,6 +101,21 @@ func (s *Owner) Handle(ctx context.Context, user int64, input string) (View, err
 		}
 		b, err := s.store.Booking(ctx, id)
 		return View{Kind: "card", Booking: b}, err
+	}
+	if strings.HasPrefix(input, "/invite ") {
+		id, err := strconv.ParseInt(strings.TrimPrefix(input, "/invite "), 10, 64)
+		if err != nil || id <= 0 {
+			return View{}, domain.ErrChoice
+		}
+		token, hash, err := newInvite()
+		if err != nil {
+			return View{}, err
+		}
+		b, err := s.store.IssueInvite(ctx, id, hash, now)
+		if err != nil {
+			return View{}, err
+		}
+		return View{Kind: "invite", Booking: b, InviteToken: token}, nil
 	}
 	if strings.HasPrefix(input, "/cancel_booking ") {
 		id, err := strconv.ParseInt(strings.TrimPrefix(input, "/cancel_booking "), 10, 64)
@@ -235,8 +252,15 @@ func (s *Owner) Handle(ctx context.Context, user int64, input string) (View, err
 		default:
 			return View{}, domain.ErrChoice
 		}
-		b, err := s.store.Create(ctx, *d, now)
-		return View{Kind: "created", Booking: b}, err
+		token, hash, err := newInvite()
+		if err != nil {
+			return View{}, err
+		}
+		b, err := s.store.Create(ctx, *d, now, hash)
+		if err != nil {
+			return View{}, err
+		}
+		return View{Kind: "created", Booking: b, InviteToken: token}, nil
 	default:
 		return View{}, domain.ErrState
 	}

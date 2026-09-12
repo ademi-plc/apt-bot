@@ -55,13 +55,13 @@ func (s *OwnerStore) DeleteSession(ctx context.Context, user int64) error {
 	return err
 }
 
-const bookingSelect = `SELECT b.id,a.id,a.name,a.timezone,b.check_in_at,b.check_out_at,b.amount_cents,b.currency,b.status,b.payment_expires_at FROM bookings b JOIN apartments a ON a.id=b.apartment_id`
+const bookingSelect = `SELECT b.id,a.id,a.name,a.timezone,b.check_in_at,b.check_out_at,b.amount_cents,b.currency,b.status,b.payment_expires_at,b.guest_telegram_id,b.invite_token_hash IS NOT NULL FROM bookings b JOIN apartments a ON a.id=b.apartment_id`
 
 type scanner interface{ Scan(...any) error }
 
 func scanBooking(row scanner) (domain.Booking, error) {
 	var b domain.Booking
-	err := row.Scan(&b.ID, &b.Apartment.ID, &b.Apartment.Name, &b.Apartment.Timezone, &b.CheckIn, &b.CheckOut, &b.AmountCents, &b.Currency, &b.Status, &b.PaymentExpiresAt)
+	err := row.Scan(&b.ID, &b.Apartment.ID, &b.Apartment.Name, &b.Apartment.Timezone, &b.CheckIn, &b.CheckOut, &b.AmountCents, &b.Currency, &b.Status, &b.PaymentExpiresAt, &b.GuestTelegramID, &b.HasInvite)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = domain.ErrNotFound
 	}
@@ -89,7 +89,7 @@ func (s *OwnerStore) Bookings(ctx context.Context, offset int) ([]domain.Booking
 
 // The initial write takes SQLite's writer lock before reading the session or checking overlap.
 // Insertion and consuming the confirmation session commit together, preventing duplicate confirms.
-func (s *OwnerStore) Create(ctx context.Context, d domain.Session, now int64) (domain.Booking, error) {
+func (s *OwnerStore) Create(ctx context.Context, d domain.Session, now int64, hash string) (domain.Booking, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return domain.Booking{}, err
@@ -123,7 +123,7 @@ func (s *OwnerStore) Create(ctx context.Context, d domain.Session, now int64) (d
 		v := now + d.Draft.PaymentMinutes*60
 		expires = &v
 	}
-	res, err := tx.ExecContext(ctx, `INSERT INTO bookings(apartment_id,check_in_at,check_out_at,amount_cents,currency,status,payment_expires_at,created_at,updated_at) VALUES (?,?,?,?,'RUB','pending_payment',?,?,?)`, d.Draft.ApartmentID, d.Draft.CheckIn, d.Draft.CheckOut, d.Draft.AmountCents, expires, now, now)
+	res, err := tx.ExecContext(ctx, `INSERT INTO bookings(apartment_id,check_in_at,check_out_at,amount_cents,currency,status,payment_expires_at,created_at,updated_at,invite_token_hash) VALUES (?,?,?,?,'RUB','pending_payment',?,?,?,?)`, d.Draft.ApartmentID, d.Draft.CheckIn, d.Draft.CheckOut, d.Draft.AmountCents, expires, now, now, hash)
 	if err != nil {
 		return domain.Booking{}, err
 	}

@@ -69,7 +69,7 @@ func TestCreateBooking(t *testing.T) {
 		t.Fatalf("session not consumed: %v %v", session, err)
 	}
 	var count int
-	if err := db.QueryRow("SELECT count(*) FROM bookings WHERE invite_token_hash IS NULL AND invite_expires_at IS NULL AND access_available_at IS NULL").Scan(&count); err != nil || count != 1 {
+	if err := db.QueryRow("SELECT count(*) FROM bookings WHERE invite_token_hash IS NOT NULL AND invite_expires_at IS NULL AND access_available_at IS NULL").Scan(&count); err != nil || count != 1 {
 		t.Fatalf("unexpected access fields: %d %v", count, err)
 	}
 	act(t, s, "Создать")

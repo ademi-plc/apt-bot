@@ -48,7 +48,7 @@ func TestOwnerTelegramFlowAndGuestCommands(t *testing.T) {
 	}
 	last := sender.messages[len(sender.messages)-1]
 	if !strings.Contains(last.Text, "✅ Бронь создана") || !strings.Contains(last.Text, "6500 ₽") {
-		t.Fatalf("creation response: %s", last.Text)
+		t.Fatal("unexpected creation response")
 	}
 	h.respond(t.Context(), sender, 42, 42, "Бронирования")
 	last = sender.messages[len(sender.messages)-1]
