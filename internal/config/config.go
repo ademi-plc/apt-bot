@@ -1,0 +1,47 @@
+package config
+
+import (
+	"fmt"
+	"log/slog"
+	"os"
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+type Config struct {
+	TelegramBotToken string
+	OwnerTelegramID  int64
+	LogLevel         slog.Level
+}
+
+// Load reads configuration from the process environment; it does not read .env files.
+func Load() (Config, error) {
+	return load(os.Getenv)
+}
+
+func load(getenv func(string) string) (Config, error) {
+	var cfg Config
+	cfg.TelegramBotToken = strings.TrimSpace(getenv("TELEGRAM_BOT_TOKEN"))
+	if !regexp.MustCompile(`^[0-9]+:[A-Za-z0-9_-]+$`).MatchString(cfg.TelegramBotToken) {
+		return Config{}, fmt.Errorf("TELEGRAM_BOT_TOKEN must be a non-empty Telegram bot token")
+	}
+	ownerID, err := strconv.ParseInt(strings.TrimSpace(getenv("OWNER_TELEGRAM_ID")), 10, 64)
+	if err != nil || ownerID <= 0 {
+		return Config{}, fmt.Errorf("OWNER_TELEGRAM_ID must be a positive int64")
+	}
+	cfg.OwnerTelegramID = ownerID
+	switch strings.ToUpper(strings.TrimSpace(getenv("LOG_LEVEL"))) {
+	case "", "INFO":
+		cfg.LogLevel = slog.LevelInfo
+	case "DEBUG":
+		cfg.LogLevel = slog.LevelDebug
+	case "WARN":
+		cfg.LogLevel = slog.LevelWarn
+	case "ERROR":
+		cfg.LogLevel = slog.LevelError
+	default:
+		return Config{}, fmt.Errorf("LOG_LEVEL must be DEBUG, INFO, WARN or ERROR")
+	}
+	return cfg, nil
+}
