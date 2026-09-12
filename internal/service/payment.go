@@ -17,16 +17,17 @@ type PaymentStorage interface {
 	PaymentTransaction(context.Context, func(domain.PaymentTransaction) error) error
 }
 type Payments struct {
-	store        PaymentStorage
-	provider     PaymentProvider
-	ownerID      int64
-	accessBefore time.Duration
-	now          func() time.Time
+	store          PaymentStorage
+	provider       PaymentProvider
+	ownerID        int64
+	accessBefore   time.Duration
+	reminderBefore time.Duration
+	now            func() time.Time
 }
 
 func NewPayments(store PaymentStorage, provider PaymentProvider, ownerID int64, options ...AccessOptions) *Payments {
 	policy := accessOptions(options)
-	return &Payments{store: store, provider: provider, ownerID: ownerID, now: policy.Now, accessBefore: policy.BeforeCheckin}
+	return &Payments{store: store, provider: provider, ownerID: ownerID, now: policy.Now, accessBefore: policy.BeforeCheckin, reminderBefore: policy.CheckoutReminderBefore}
 }
 
 type PaymentResult struct {
@@ -195,7 +196,7 @@ func (s *Payments) confirm(ctx context.Context, load func(domain.PaymentTransact
 				return domain.ErrPayment
 			}
 			result = PaymentResult{Payment: p, Booking: b}
-			return nil
+			return tx.EnsureJobs(b.ID, int64(s.accessBefore/time.Second), int64(s.reminderBefore/time.Second))
 		}
 		if p.Status != "pending" {
 			return domain.ErrPayment
@@ -213,6 +214,9 @@ func (s *Payments) confirm(ctx context.Context, load func(domain.PaymentTransact
 			return err
 		}
 		if err := tx.MarkPaid(b.ID, now, b.CheckIn-int64(s.accessBefore/time.Second)); err != nil {
+			return err
+		}
+		if err := tx.EnsureJobs(b.ID, int64(s.accessBefore/time.Second), int64(s.reminderBefore/time.Second)); err != nil {
 			return err
 		}
 		b, err = tx.Booking(b.ID)

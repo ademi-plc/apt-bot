@@ -34,6 +34,7 @@ type Apartment struct {
 }
 type Booking struct {
 	AccessAvailableAt                        *int64
+	StayEnded                                bool
 	AccessOpen                               bool
 	ID                                       int64
 	Apartment                                Apartment

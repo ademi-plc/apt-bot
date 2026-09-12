@@ -162,3 +162,20 @@ func (s *OwnerStore) CancelBooking(ctx context.Context, user, id, now int64) err
 	}
 	return tx.Commit()
 }
+
+func (s *OwnerStore) Inspections(ctx context.Context, offset int) ([]domain.Booking, error) {
+	rows, err := s.db.QueryContext(ctx, bookingSelect+" WHERE b.status='awaiting_inspection' ORDER BY b.check_out_at,b.id LIMIT 10 OFFSET ?", offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var result []domain.Booking
+	for rows.Next() {
+		b, err := scanBooking(rows)
+		if err != nil {
+			return nil, err
+		}
+		result = append(result, b)
+	}
+	return result, rows.Err()
+}

@@ -1,9 +1,11 @@
 package telegram
 
 import (
+	"apt-bot/internal/worker"
 	"context"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	"apt-bot/internal/config"
@@ -14,7 +16,7 @@ import (
 )
 
 // Run checks the token and starts long polling until ctx is cancelled.
-func Run(ctx context.Context, cfg config.Config, logger *slog.Logger, owner *service.Owner, guest *service.Guest, payments *service.Payments) error {
+func Run(ctx context.Context, cfg config.Config, logger *slog.Logger, owner *service.Owner, guest *service.Guest, payments *service.Payments, jobStore service.JobStorage) error {
 	b, err := bot.New(cfg.TelegramBotToken,
 		bot.WithSkipGetMe(),
 		bot.WithNotAsyncHandlers(),
@@ -61,6 +63,11 @@ func Run(ctx context.Context, cfg config.Config, logger *slog.Logger, owner *ser
 		}
 		h.respond(ctx, b, q.From.ID, q.Message.Message.Chat.ID, q.Data)
 	})
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		worker.Run(ctx, cfg.WorkerPollInterval, service.NewJobs(jobStore, jobNotifier{sender: b}, cfg.OwnerTelegramID, nil), logger)
+	})
+	defer wg.Wait()
 	logger.Info("telegram long polling started")
 	b.Start(ctx)
 	return nil

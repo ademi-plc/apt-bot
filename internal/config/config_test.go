@@ -90,3 +90,31 @@ func TestAccessBeforeCheckin(t *testing.T) {
 		})
 	}
 }
+
+func TestWorkerDurations(t *testing.T) {
+	for _, tc := range []struct {
+		key, value string
+		bad        bool
+	}{
+		{"CHECKOUT_REMINDER_BEFORE", "1h", false}, {"CHECKOUT_REMINDER_BEFORE", "0s", false}, {"CHECKOUT_REMINDER_BEFORE", "-1h", true}, {"CHECKOUT_REMINDER_BEFORE", "nonsense", true},
+		{"WORKER_POLL_INTERVAL", "10s", false}, {"WORKER_POLL_INTERVAL", "0s", true}, {"WORKER_POLL_INTERVAL", "-1s", true}, {"WORKER_POLL_INTERVAL", "10", true}, {"WORKER_POLL_INTERVAL", "500ms", true},
+	} {
+		t.Run(tc.key+tc.value, func(t *testing.T) {
+			_, err := load(func(key string) string {
+				if key == tc.key {
+					return tc.value
+				}
+				if key == "TELEGRAM_BOT_TOKEN" {
+					return "123:test"
+				}
+				if key == "OWNER_TELEGRAM_ID" {
+					return "42"
+				}
+				return ""
+			})
+			if (err != nil) != tc.bad {
+				t.Fatal("incorrect duration validation", err)
+			}
+		})
+	}
+}

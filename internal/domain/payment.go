@@ -14,6 +14,7 @@ type Payment struct {
 // PaymentTransaction is the small set of storage operations used by the payment lifecycle.
 // Its implementation holds the database writer lock for the entire callback.
 type PaymentTransaction interface {
+	EnsureJobs(int64, int64, int64) error
 	Booking(int64) (Booking, error)
 	Payment(int64) (Payment, error)
 	ExternalPayment(string, string) (Payment, error)

@@ -11,11 +11,12 @@ import (
 )
 
 type Config struct {
-	TelegramBotToken    string
-	OwnerTelegramID     int64
-	LogLevel            slog.Level
-	SQLitePath          string
-	AccessBeforeCheckin time.Duration
+	CheckoutReminderBefore, WorkerPollInterval time.Duration
+	TelegramBotToken                           string
+	OwnerTelegramID                            int64
+	LogLevel                                   slog.Level
+	SQLitePath                                 string
+	AccessBeforeCheckin                        time.Duration
 }
 
 // Load reads configuration from the process environment; it does not read .env files.
@@ -48,6 +49,23 @@ func load(getenv func(string) string) (Config, error) {
 	cfg.AccessBeforeCheckin, err = time.ParseDuration(value)
 	if err != nil || cfg.AccessBeforeCheckin < 0 || cfg.AccessBeforeCheckin%time.Second != 0 {
 		return Config{}, fmt.Errorf("ACCESS_BEFORE_CHECKIN must be a non-negative duration in whole seconds")
+	}
+	for _, item := range []struct {
+		key, defaultValue string
+		target            *time.Duration
+		positive          bool
+	}{
+		{"CHECKOUT_REMINDER_BEFORE", "1h", &cfg.CheckoutReminderBefore, false}, {"WORKER_POLL_INTERVAL", "10s", &cfg.WorkerPollInterval, true},
+	} {
+		value := strings.TrimSpace(getenv(item.key))
+		if value == "" {
+			value = item.defaultValue
+		}
+		duration, err := time.ParseDuration(value)
+		if err != nil || duration < 0 || duration%time.Second != 0 || (item.positive && duration == 0) {
+			return Config{}, fmt.Errorf("%s must be a valid duration in whole seconds", item.key)
+		}
+		*item.target = duration
 	}
 	switch strings.ToUpper(strings.TrimSpace(getenv("LOG_LEVEL"))) {
 	case "", "INFO":

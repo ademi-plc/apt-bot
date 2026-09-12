@@ -21,7 +21,13 @@ func prepareAccess(ctx context.Context, tx *sql.Tx, user, id, now, before int64)
 	}
 	b, err := scanBooking(tx.QueryRowContext(ctx, bookingSelect+` WHERE b.guest_telegram_id=? AND (?=0 OR b.id=?) AND `+guestCurrent+` ORDER BY b.check_in_at,b.id LIMIT 1`, user, id, id, now, now))
 	if errors.Is(err, domain.ErrNotFound) {
-		return domain.Booking{}, domain.ErrGuestAccess
+		b, err = scanBooking(tx.QueryRowContext(ctx, bookingSelect+` WHERE b.guest_telegram_id=? AND (?=0 OR b.id=?) AND b.check_out_at<=? AND b.status IN ('paid','access_available','awaiting_inspection','completed') ORDER BY b.check_out_at DESC,b.id DESC LIMIT 1`, user, id, id, now))
+		if errors.Is(err, domain.ErrNotFound) {
+			return domain.Booking{}, domain.ErrGuestAccess
+		}
+		if err == nil {
+			b.StayEnded = true
+		}
 	}
 	if err != nil {
 		return domain.Booking{}, err

@@ -76,8 +76,8 @@ func TestMockPaymentLifecycle(t *testing.T) {
 	if err := db.QueryRow("SELECT access_available_at FROM bookings WHERE id=1").Scan(&access); err != nil || !access.Valid || access.Int64 != result.Booking.CheckIn-7200 {
 		t.Fatal("payment did not schedule access correctly")
 	}
-	if err := db.QueryRow("SELECT count(*) FROM scheduled_jobs").Scan(&count); err != nil || count != 0 {
-		t.Fatal("payment scheduled jobs")
+	if err := db.QueryRow("SELECT count(*) FROM scheduled_jobs").Scan(&count); err != nil || count != 3 {
+		t.Fatal("payment must schedule three jobs")
 	}
 }
 

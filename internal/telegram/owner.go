@@ -59,6 +59,7 @@ func keyboard(choices ...string) models.ReplyMarkup {
 		rows = append(rows, []models.KeyboardButton{{Text: choice}})
 	}
 	rows = append(rows, []models.KeyboardButton{{Text: "Создать бронь"}, {Text: "Бронирования"}})
+	rows = append(rows, []models.KeyboardButton{{Text: "Ожидают проверки"}})
 	return &models.ReplyKeyboardMarkup{Keyboard: rows, ResizeKeyboard: true}
 }
 func statusText(s domain.Status) string {
@@ -82,6 +83,8 @@ func summary(b domain.Booking) string {
 }
 func render(v service.View) (string, models.ReplyMarkup) {
 	switch v.Kind {
+	case "inspection_pending":
+		return "Подтверждение проверки квартиры добавим на следующем этапе. Статус брони пока не изменён.", keyboard()
 	case "menu":
 		return "Панель владельца", keyboard()
 	case "cancelled_dialog":
@@ -110,7 +113,11 @@ func render(v service.View) (string, models.ReplyMarkup) {
 		return summary(v.Booking), keyboard()
 	case "cancel_booking":
 		return "Отменить эту бронь?\n\n" + summary(v.Booking), keyboard("Да, отменить бронь", "Отмена")
-	case "list":
+	case "list", "inspections":
+		pageCommand := "/bookings"
+		if v.Kind == "inspections" {
+			pageCommand = "/inspections"
+		}
 		if len(v.Bookings) == 0 {
 			return "Актуальных броней на этой странице нет", keyboard()
 		}
@@ -121,10 +128,10 @@ func render(v service.View) (string, models.ReplyMarkup) {
 			rows = append(rows, []models.InlineKeyboardButton{{Text: fmt.Sprintf("Открыть бронь %d", b.ID), CallbackData: fmt.Sprintf("/booking %d", b.ID)}})
 		}
 		if v.Offset > 0 {
-			rows = append(rows, []models.InlineKeyboardButton{{Text: "Назад", CallbackData: fmt.Sprintf("/bookings %d", max(0, v.Offset-10))}})
+			rows = append(rows, []models.InlineKeyboardButton{{Text: "Назад", CallbackData: fmt.Sprintf("%s %d", pageCommand, max(0, v.Offset-10))}})
 		}
 		if len(v.Bookings) == 10 {
-			rows = append(rows, []models.InlineKeyboardButton{{Text: "Далее", CallbackData: fmt.Sprintf("/bookings %d", v.Offset+10)}})
+			rows = append(rows, []models.InlineKeyboardButton{{Text: "Далее", CallbackData: fmt.Sprintf("%s %d", pageCommand, v.Offset+10)}})
 		}
 		return strings.Join(cards, "\n\n"), &models.InlineKeyboardMarkup{InlineKeyboard: rows}
 	case "dialog":

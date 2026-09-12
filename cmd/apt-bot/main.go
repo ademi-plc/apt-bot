@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -48,8 +49,13 @@ func run() int {
 		return 1
 	}
 	logger.Info("database ready")
-	policy := service.AccessOptions{BeforeCheckin: cfg.AccessBeforeCheckin}
-	if err := telegram.Run(ctx, cfg, logger, service.NewOwner(sqlite.NewOwnerStore(db), cfg.OwnerTelegramID), service.NewGuest(sqlite.NewOwnerStore(db), cfg.OwnerTelegramID, policy), service.NewPayments(sqlite.NewOwnerStore(db), mock.Provider{}, cfg.OwnerTelegramID, policy)); err != nil {
+	policy := service.AccessOptions{BeforeCheckin: cfg.AccessBeforeCheckin, CheckoutReminderBefore: cfg.CheckoutReminderBefore}
+	store := sqlite.NewOwnerStore(db)
+	if err := service.RecoverJobs(ctx, store, policy); err != nil {
+		logger.Error("job recovery failed", "error_type", fmt.Sprintf("%T", err))
+		return 1
+	}
+	if err := telegram.Run(ctx, cfg, logger, service.NewOwner(sqlite.NewOwnerStore(db), cfg.OwnerTelegramID), service.NewGuest(sqlite.NewOwnerStore(db), cfg.OwnerTelegramID, policy), service.NewPayments(sqlite.NewOwnerStore(db), mock.Provider{}, cfg.OwnerTelegramID, policy), store); err != nil {
 		logger.Error("bot stopped", "error", err)
 		return 1
 	}
