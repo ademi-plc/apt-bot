@@ -36,7 +36,7 @@ func (s *OwnerStore) IssueInvite(ctx context.Context, id int64, hash string, now
 
 // This predicate also excludes expired deadlines before any background status update.
 const guestCurrent = `b.status IN ('pending_payment','paid','access_available') AND b.check_out_at>?
- AND (b.payment_expires_at IS NULL OR b.payment_expires_at>?)`
+ AND (b.status!='pending_payment' OR b.payment_expires_at IS NULL OR b.payment_expires_at>?)`
 
 func (s *OwnerStore) BindGuest(ctx context.Context, hash string, user, chat, now int64) (domain.Booking, error) {
 	tx, err := s.db.BeginTx(ctx, nil)

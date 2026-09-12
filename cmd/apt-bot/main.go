@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"apt-bot/internal/config"
+	"apt-bot/internal/payment/mock"
 	"apt-bot/internal/service"
 	"apt-bot/internal/storage/sqlite"
 	"apt-bot/internal/telegram"
@@ -47,7 +48,7 @@ func run() int {
 		return 1
 	}
 	logger.Info("database ready")
-	if err := telegram.Run(ctx, cfg, logger, service.NewOwner(sqlite.NewOwnerStore(db), cfg.OwnerTelegramID), service.NewGuest(sqlite.NewOwnerStore(db), cfg.OwnerTelegramID)); err != nil {
+	if err := telegram.Run(ctx, cfg, logger, service.NewOwner(sqlite.NewOwnerStore(db), cfg.OwnerTelegramID), service.NewGuest(sqlite.NewOwnerStore(db), cfg.OwnerTelegramID), service.NewPayments(sqlite.NewOwnerStore(db), mock.Provider{}, cfg.OwnerTelegramID)); err != nil {
 		logger.Error("bot stopped", "error", err)
 		return 1
 	}

@@ -55,13 +55,13 @@ func (s *OwnerStore) DeleteSession(ctx context.Context, user int64) error {
 	return err
 }
 
-const bookingSelect = `SELECT b.id,a.id,a.name,a.timezone,b.check_in_at,b.check_out_at,b.amount_cents,b.currency,b.status,b.payment_expires_at,b.guest_telegram_id,b.invite_token_hash IS NOT NULL FROM bookings b JOIN apartments a ON a.id=b.apartment_id`
+const bookingSelect = `SELECT b.id,a.id,a.name,a.timezone,b.check_in_at,b.check_out_at,b.amount_cents,b.currency,b.status,b.payment_expires_at,b.guest_telegram_id,b.invite_token_hash IS NOT NULL,b.guest_chat_id,b.paid_at,(SELECT p.id FROM payments p WHERE p.booking_id=b.id AND p.provider='mock' AND p.status='pending' AND p.provider_payment_id IS NOT NULL ORDER BY p.id LIMIT 1) FROM bookings b JOIN apartments a ON a.id=b.apartment_id`
 
 type scanner interface{ Scan(...any) error }
 
 func scanBooking(row scanner) (domain.Booking, error) {
 	var b domain.Booking
-	err := row.Scan(&b.ID, &b.Apartment.ID, &b.Apartment.Name, &b.Apartment.Timezone, &b.CheckIn, &b.CheckOut, &b.AmountCents, &b.Currency, &b.Status, &b.PaymentExpiresAt, &b.GuestTelegramID, &b.HasInvite)
+	err := row.Scan(&b.ID, &b.Apartment.ID, &b.Apartment.Name, &b.Apartment.Timezone, &b.CheckIn, &b.CheckOut, &b.AmountCents, &b.Currency, &b.Status, &b.PaymentExpiresAt, &b.GuestTelegramID, &b.HasInvite, &b.GuestChatID, &b.PaidAt, &b.ActiveMockPaymentID)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = domain.ErrNotFound
 	}

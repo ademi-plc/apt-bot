@@ -18,6 +18,10 @@ func (h handler) respond(ctx context.Context, sender messageSender, user, chat i
 	text := "Используйте персональную ссылку бронирования"
 	var markup models.ReplyMarkup
 	input = normalizeCommand(input, h.username)
+	if h.payments != nil && (strings.HasPrefix(input, "/pay ") || strings.HasPrefix(input, "/confirm_mock ")) {
+		h.paymentAction(ctx, sender, user, chat, input)
+		return
+	}
 	if user == h.ownerID {
 		ownerInput := input
 		if strings.HasPrefix(input, "/start ") {
@@ -41,7 +45,7 @@ func (h handler) respond(ctx context.Context, sender messageSender, user, chat i
 		}
 	}
 	if user != h.ownerID && h.guest != nil {
-		text = h.guestResponse(ctx, user, chat, input)
+		text, markup = h.guestResponse(ctx, user, chat, input)
 	}
 	sendCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -58,7 +62,7 @@ func keyboard(choices ...string) models.ReplyMarkup {
 	return &models.ReplyKeyboardMarkup{Keyboard: rows, ResizeKeyboard: true}
 }
 func statusText(s domain.Status) string {
-	return map[domain.Status]string{domain.PendingPayment: "Ожидает оплаты", domain.Paid: "Оплачена", domain.AccessAvailable: "Доступ открыт", domain.AwaitingInspection: "Ожидает проверки", domain.Completed: "Завершена", domain.Cancelled: "Отменена", domain.Expired: "Истекла"}[s]
+	return map[domain.Status]string{domain.PendingPayment: "Ожидает оплаты", domain.Paid: "Оплачено", domain.AccessAvailable: "Доступ открыт", domain.AwaitingInspection: "Ожидает проверки", domain.Completed: "Завершена", domain.Cancelled: "Отменена", domain.Expired: "Истекла"}[s]
 }
 func dates(a domain.Apartment, in, out int64) string {
 	loc, err := time.LoadLocation(a.Timezone)
@@ -91,6 +95,9 @@ func render(v service.View) (string, models.ReplyMarkup) {
 	case "card":
 		if v.Booking.Status == domain.PendingPayment {
 			rows := [][]models.InlineKeyboardButton{{{Text: "Отменить бронь", CallbackData: fmt.Sprintf("/cancel_booking %d", v.Booking.ID)}}}
+			if v.Booking.ActiveMockPaymentID != nil {
+				rows = append(rows, []models.InlineKeyboardButton{{Text: "Подтвердить тестовую оплату", CallbackData: fmt.Sprintf("/confirm_mock %d %d", v.Booking.ID, *v.Booking.ActiveMockPaymentID)}})
+			}
 			if v.Booking.GuestTelegramID == nil {
 				label := "Создать ссылку"
 				if v.Booking.HasInvite {

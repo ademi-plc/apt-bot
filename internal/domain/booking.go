@@ -33,14 +33,15 @@ type Apartment struct {
 	Name, Timezone string
 }
 type Booking struct {
-	ID                             int64
-	Apartment                      Apartment
-	CheckIn, CheckOut, AmountCents int64
-	Currency                       string
-	Status                         Status
-	PaymentExpiresAt               *int64
-	GuestTelegramID                *int64
-	HasInvite                      bool
+	ID                                       int64
+	Apartment                                Apartment
+	CheckIn, CheckOut, AmountCents           int64
+	Currency                                 string
+	Status                                   Status
+	PaymentExpiresAt                         *int64
+	GuestTelegramID                          *int64
+	HasInvite                                bool
+	GuestChatID, PaidAt, ActiveMockPaymentID *int64
 }
 type Draft struct {
 	ApartmentID                    int64
