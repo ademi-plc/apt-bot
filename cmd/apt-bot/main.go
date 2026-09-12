@@ -6,8 +6,10 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"apt-bot/internal/config"
+	"apt-bot/internal/storage/sqlite"
 	"apt-bot/internal/telegram"
 )
 
@@ -26,6 +28,24 @@ func run() int {
 	slog.SetDefault(logger)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	initCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	db, err := sqlite.Open(initCtx, cfg.SQLitePath)
+	if err == nil {
+		err = sqlite.Migrate(initCtx, db)
+	}
+	cancel()
+	if db != nil {
+		defer func() {
+			if err := db.Close(); err != nil {
+				logger.Error("database close failed", "error", err)
+			}
+		}()
+	}
+	if err != nil {
+		logger.Error("database initialization failed", "error", err)
+		return 1
+	}
+	logger.Info("database ready")
 	if err := telegram.Run(ctx, cfg, logger); err != nil {
 		logger.Error("bot stopped", "error", err)
 		return 1
