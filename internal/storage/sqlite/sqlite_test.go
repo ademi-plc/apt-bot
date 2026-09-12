@@ -185,3 +185,66 @@ func TestOpenCancelledContext(t *testing.T) {
 		t.Fatalf("expected cancellation, got %v", err)
 	}
 }
+
+func TestUpgradePreservesExistingBookingsAndChildren(t *testing.T) {
+	db, err := Open(t.Context(), filepath.Join(t.TempDir(), "upgrade.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	p, err := goose.NewProvider(goose.DialectSQLite3, db, migrations.Files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(t.Context(), 2); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := insertBooking(db, 1, strings.Repeat("a", 64)); err != nil {
+		t.Fatal(err)
+	}
+	for _, query := range []string{
+		"INSERT INTO payments(booking_id,provider,amount_cents,currency) VALUES(1,'mock',10000,'RUB')",
+		"INSERT INTO scheduled_jobs(booking_id,job_type,scheduled_at) VALUES(1,'reminder',2900)",
+	} {
+		if _, err := db.Exec(query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := Migrate(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	for _, table := range []string{"bookings", "payments", "scheduled_jobs"} {
+		var n int
+		if err := db.QueryRow("SELECT count(*) FROM " + table).Scan(&n); err != nil || n != 1 {
+			t.Fatalf("%s: %d %v", table, n, err)
+		}
+	}
+	var hash string
+	if err := db.QueryRow("SELECT invite_token_hash FROM bookings WHERE id=1").Scan(&hash); err != nil || hash != strings.Repeat("a", 64) {
+		t.Fatalf("hash changed: %s %v", hash, err)
+	}
+	rows, err := db.Query("PRAGMA foreign_key_check")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows.Next() {
+		t.Fatal("foreign key violation after upgrade")
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	rows.Close()
+	_, err = db.Exec("DELETE FROM bookings WHERE id=1")
+	requireConstraint(t, err, 787)
+	_, err = insertBooking(db, 2, hash)
+	requireConstraint(t, err, 2067)
+	_, err = db.Exec("INSERT INTO scheduled_jobs(booking_id,job_type,scheduled_at) VALUES(1,'reminder',3000)")
+	requireConstraint(t, err, 2067)
+	// Existing complete rows can also survive a downgrade and subsequent upgrade.
+	if _, err := p.DownTo(t.Context(), 2); err != nil {
+		t.Fatal(err)
+	}
+	if err := Migrate(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+}

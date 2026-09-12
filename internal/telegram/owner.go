@@ -1,0 +1,135 @@
+package telegram
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"apt-bot/internal/domain"
+	"apt-bot/internal/service"
+
+	"github.com/go-telegram/bot"
+	"github.com/go-telegram/bot/models"
+)
+
+func (h handler) respond(ctx context.Context, sender messageSender, user, chat int64, input string) {
+	text := "Используйте персональную ссылку бронирования"
+	var markup models.ReplyMarkup
+	if user == h.ownerID {
+		view, err := h.owner.Handle(ctx, user, input)
+		if err != nil {
+			text = "Не удалось выполнить действие. Попробуйте ещё раз или используйте /cancel."
+			for _, known := range []error{domain.ErrForbidden, domain.ErrNotFound, domain.ErrConflict, domain.ErrState, domain.ErrDate, domain.ErrPast, domain.ErrOrder, domain.ErrAmount, domain.ErrChoice} {
+				if errors.Is(err, known) {
+					text = known.Error()
+					break
+				}
+			}
+			h.logger.Error("owner action failed", "error_type", fmt.Sprintf("%T", err))
+		} else {
+			text, markup = render(view)
+		}
+	}
+	sendCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if _, err := sender.SendMessage(sendCtx, &bot.SendMessageParams{ChatID: chat, Text: text, ReplyMarkup: markup}); err != nil && ctx.Err() == nil {
+		h.logger.Error("telegram reply failed", "error_type", fmt.Sprintf("%T", err))
+	}
+}
+func keyboard(choices ...string) models.ReplyMarkup {
+	rows := [][]models.KeyboardButton{}
+	for _, choice := range choices {
+		rows = append(rows, []models.KeyboardButton{{Text: choice}})
+	}
+	rows = append(rows, []models.KeyboardButton{{Text: "Создать бронь"}, {Text: "Бронирования"}})
+	return &models.ReplyKeyboardMarkup{Keyboard: rows, ResizeKeyboard: true}
+}
+func statusText(s domain.Status) string {
+	return map[domain.Status]string{domain.PendingPayment: "Ожидает оплаты", domain.Paid: "Оплачена", domain.AccessAvailable: "Доступ открыт", domain.AwaitingInspection: "Ожидает проверки", domain.Completed: "Завершена", domain.Cancelled: "Отменена", domain.Expired: "Истекла"}[s]
+}
+func dates(a domain.Apartment, in, out int64) string {
+	loc, err := time.LoadLocation(a.Timezone)
+	if err != nil {
+		return "Ошибка часового пояса квартиры"
+	}
+	return fmt.Sprintf("Заезд: %s\nВыезд: %s\nЧасовой пояс: %s", time.Unix(in, 0).In(loc).Format(service.DateLayout), time.Unix(out, 0).In(loc).Format(service.DateLayout), a.Timezone)
+}
+func money(cents int64) string {
+	if cents%100 == 0 {
+		return fmt.Sprintf("%d ₽", cents/100)
+	}
+	return fmt.Sprintf("%d,%02d ₽", cents/100, cents%100)
+}
+func summary(b domain.Booking) string {
+	return fmt.Sprintf("ID: %d\n%s\n%s\nСумма: %s\nСтатус: %s", b.ID, b.Apartment.Name, dates(b.Apartment, b.CheckIn, b.CheckOut), money(b.AmountCents), statusText(b.Status))
+}
+func render(v service.View) (string, models.ReplyMarkup) {
+	switch v.Kind {
+	case "menu":
+		return "Панель владельца", keyboard()
+	case "cancelled_dialog":
+		return "Диалог отменён", keyboard()
+	case "created":
+		return "✅ Бронь создана\n\n" + summary(v.Booking) + "\n\nПерсональную ссылку гостя добавим на следующем этапе.", keyboard()
+	case "booking_cancelled":
+		return "Бронь отменена\n\n" + summary(v.Booking), keyboard()
+	case "card":
+		if v.Booking.Status == domain.PendingPayment {
+			return summary(v.Booking), &models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{{Text: "Отменить бронь", CallbackData: fmt.Sprintf("/cancel_booking %d", v.Booking.ID)}}}}
+		}
+		return summary(v.Booking), keyboard()
+	case "cancel_booking":
+		return "Отменить эту бронь?\n\n" + summary(v.Booking), keyboard("Да, отменить бронь", "Отмена")
+	case "list":
+		if len(v.Bookings) == 0 {
+			return "Актуальных броней на этой странице нет", keyboard()
+		}
+		var cards []string
+		rows := [][]models.InlineKeyboardButton{}
+		for _, b := range v.Bookings {
+			cards = append(cards, summary(b))
+			rows = append(rows, []models.InlineKeyboardButton{{Text: fmt.Sprintf("Открыть бронь %d", b.ID), CallbackData: fmt.Sprintf("/booking %d", b.ID)}})
+		}
+		if v.Offset > 0 {
+			rows = append(rows, []models.InlineKeyboardButton{{Text: "Назад", CallbackData: fmt.Sprintf("/bookings %d", max(0, v.Offset-10))}})
+		}
+		if len(v.Bookings) == 10 {
+			rows = append(rows, []models.InlineKeyboardButton{{Text: "Далее", CallbackData: fmt.Sprintf("/bookings %d", v.Offset+10)}})
+		}
+		return strings.Join(cards, "\n\n"), &models.InlineKeyboardMarkup{InlineKeyboard: rows}
+	case "dialog":
+		d := v.Session
+		var a domain.Apartment
+		for _, item := range v.Apartments {
+			if item.ID == d.Draft.ApartmentID {
+				a = item
+			}
+		}
+		switch d.Step {
+		case "apartment":
+			choices := []string{}
+			for _, a := range v.Apartments {
+				choices = append(choices, service.ApartmentChoice(a))
+			}
+			choices = append(choices, "Отмена")
+			if len(v.Apartments) == 0 {
+				return "Нет активных квартир", keyboard("Отмена")
+			}
+			return "Выберите квартиру", keyboard(choices...)
+		case "checkin":
+			return "Введите дату и время заезда: ДД.ММ.ГГГГ ЧЧ:ММ\nЧасовой пояс: " + a.Timezone, keyboard("Отмена")
+		case "checkout":
+			return "Введите дату и время выезда: ДД.ММ.ГГГГ ЧЧ:ММ\nЧасовой пояс: " + a.Timezone, keyboard("Отмена")
+		case "amount":
+			return "Введите сумму в целых рублях, например 6500", keyboard("Отмена")
+		case "payment":
+			return "Выберите срок оплаты (от момента создания брони)", keyboard("30 минут", "1 час", "3 часа", "Без ограничения", "Отмена")
+		case "confirm":
+			limit := map[int64]string{0: "без ограничения", 30: "30 минут", 60: "1 часа", 180: "3 часов"}[d.Draft.PaymentMinutes]
+			return fmt.Sprintf("%s\n%s\nСумма: %s\nОплата в течение: %s", a.Name, dates(a, d.Draft.CheckIn, d.Draft.CheckOut), money(d.Draft.AmountCents), limit), keyboard("Создать", "Отмена")
+		}
+	}
+	return "Используйте /start или /cancel", keyboard()
+}
