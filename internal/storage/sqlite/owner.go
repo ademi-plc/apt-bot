@@ -55,13 +55,13 @@ func (s *OwnerStore) DeleteSession(ctx context.Context, user int64) error {
 	return err
 }
 
-const bookingSelect = `SELECT b.id,a.id,a.name,a.timezone,b.check_in_at,b.check_out_at,b.amount_cents,b.currency,b.status,b.payment_expires_at,b.guest_telegram_id,b.invite_token_hash IS NOT NULL,b.guest_chat_id,b.paid_at,b.access_available_at,(SELECT p.id FROM payments p WHERE p.booking_id=b.id AND p.provider='mock' AND p.status='pending' AND p.provider_payment_id IS NOT NULL ORDER BY p.id LIMIT 1) FROM bookings b JOIN apartments a ON a.id=b.apartment_id`
+const bookingSelect = `SELECT b.id,a.id,a.name,a.timezone,b.check_in_at,b.check_out_at,b.amount_cents,b.currency,b.status,b.payment_expires_at,b.guest_telegram_id,b.invite_token_hash IS NOT NULL,b.guest_chat_id,b.paid_at,b.access_available_at,b.inspected_at,(SELECT scheduled_at FROM scheduled_jobs WHERE booking_id=b.id AND job_type='review_request'),(SELECT p.id FROM payments p WHERE p.booking_id=b.id AND p.provider='mock' AND p.status='pending' AND p.provider_payment_id IS NOT NULL ORDER BY p.id LIMIT 1) FROM bookings b JOIN apartments a ON a.id=b.apartment_id`
 
 type scanner interface{ Scan(...any) error }
 
 func scanBooking(row scanner) (domain.Booking, error) {
 	var b domain.Booking
-	err := row.Scan(&b.ID, &b.Apartment.ID, &b.Apartment.Name, &b.Apartment.Timezone, &b.CheckIn, &b.CheckOut, &b.AmountCents, &b.Currency, &b.Status, &b.PaymentExpiresAt, &b.GuestTelegramID, &b.HasInvite, &b.GuestChatID, &b.PaidAt, &b.AccessAvailableAt, &b.ActiveMockPaymentID)
+	err := row.Scan(&b.ID, &b.Apartment.ID, &b.Apartment.Name, &b.Apartment.Timezone, &b.CheckIn, &b.CheckOut, &b.AmountCents, &b.Currency, &b.Status, &b.PaymentExpiresAt, &b.GuestTelegramID, &b.HasInvite, &b.GuestChatID, &b.PaidAt, &b.AccessAvailableAt, &b.InspectedAt, &b.ReviewRequestAt, &b.ActiveMockPaymentID)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = domain.ErrNotFound
 	}
@@ -71,7 +71,7 @@ func (s *OwnerStore) Booking(ctx context.Context, id int64) (domain.Booking, err
 	return scanBooking(s.db.QueryRowContext(ctx, bookingSelect+" WHERE b.id=?", id))
 }
 func (s *OwnerStore) Bookings(ctx context.Context, offset int) ([]domain.Booking, error) {
-	rows, err := s.db.QueryContext(ctx, bookingSelect+" WHERE b.status IN ('pending_payment','paid','access_available','awaiting_inspection') ORDER BY b.check_in_at,b.id LIMIT 10 OFFSET ?", offset)
+	rows, err := s.db.QueryContext(ctx, bookingSelect+" WHERE b.status IN ('pending_payment','paid','access_available','awaiting_inspection','completed') ORDER BY b.check_in_at,b.id LIMIT 10 OFFSET ?", offset)
 	if err != nil {
 		return nil, err
 	}

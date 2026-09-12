@@ -96,6 +96,7 @@ func TestWorkerDurations(t *testing.T) {
 		key, value string
 		bad        bool
 	}{
+		{"REVIEW_REQUEST_DELAY", "2h", false}, {"REVIEW_REQUEST_DELAY", "30s", false}, {"REVIEW_REQUEST_DELAY", "0s", false}, {"REVIEW_REQUEST_DELAY", "-1s", true}, {"REVIEW_REQUEST_DELAY", "bad", true}, {"REVIEW_REQUEST_DELAY", "10", true}, {"REVIEW_REQUEST_DELAY", "500ms", true},
 		{"CHECKOUT_REMINDER_BEFORE", "1h", false}, {"CHECKOUT_REMINDER_BEFORE", "0s", false}, {"CHECKOUT_REMINDER_BEFORE", "-1h", true}, {"CHECKOUT_REMINDER_BEFORE", "nonsense", true},
 		{"WORKER_POLL_INTERVAL", "10s", false}, {"WORKER_POLL_INTERVAL", "0s", true}, {"WORKER_POLL_INTERVAL", "-1s", true}, {"WORKER_POLL_INTERVAL", "10", true}, {"WORKER_POLL_INTERVAL", "500ms", true},
 	} {

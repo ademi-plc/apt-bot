@@ -83,8 +83,17 @@ func summary(b domain.Booking) string {
 }
 func render(v service.View) (string, models.ReplyMarkup) {
 	switch v.Kind {
-	case "inspection_pending":
-		return "Подтверждение проверки квартиры добавим на следующем этапе. Статус брони пока не изменён.", keyboard()
+	case "inspection_confirm":
+		return fmt.Sprintf("Подтвердить проверку квартиры?\n\nБронь #%d\n%s\nГость уже выселился.\n\nПосле подтверждения бронь будет завершена.", v.Booking.ID, v.Booking.Apartment.Name), &models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{{Text: "✅ Подтвердить", CallbackData: fmt.Sprintf("/confirm_inspection %d", v.Booking.ID)}}, {{Text: "↩️ Отмена", CallbackData: "/cancel"}}}}
+	case "inspection_done":
+		text := fmt.Sprintf("✅ Квартира проверена\n\nБронь #%d завершена.", v.Booking.ID)
+		if v.Booking.ReviewRequestAt != nil {
+			loc, err := time.LoadLocation(v.Booking.Apartment.Timezone)
+			if err == nil {
+				text += "\nПлановое время просьбы оставить отзыв: " + time.Unix(*v.Booking.ReviewRequestAt, 0).In(loc).Format(service.DateLayout)
+			}
+		}
+		return text, keyboard()
 	case "menu":
 		return "Панель владельца", keyboard()
 	case "cancelled_dialog":
@@ -96,6 +105,9 @@ func render(v service.View) (string, models.ReplyMarkup) {
 	case "booking_cancelled":
 		return "Бронь отменена\n\n" + summary(v.Booking), keyboard()
 	case "card":
+		if v.Booking.Status == domain.AwaitingInspection {
+			return summary(v.Booking), &models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{{Text: "✅ Квартира проверена", CallbackData: fmt.Sprintf("/inspect %d", v.Booking.ID)}}}}
+		}
 		if v.Booking.Status == domain.PendingPayment {
 			rows := [][]models.InlineKeyboardButton{{{Text: "Отменить бронь", CallbackData: fmt.Sprintf("/cancel_booking %d", v.Booking.ID)}}}
 			if v.Booking.ActiveMockPaymentID != nil {
@@ -125,7 +137,11 @@ func render(v service.View) (string, models.ReplyMarkup) {
 		rows := [][]models.InlineKeyboardButton{}
 		for _, b := range v.Bookings {
 			cards = append(cards, summary(b))
-			rows = append(rows, []models.InlineKeyboardButton{{Text: fmt.Sprintf("Открыть бронь %d", b.ID), CallbackData: fmt.Sprintf("/booking %d", b.ID)}})
+			row := []models.InlineKeyboardButton{{Text: fmt.Sprintf("Открыть бронь %d", b.ID), CallbackData: fmt.Sprintf("/booking %d", b.ID)}}
+			if b.Status == domain.AwaitingInspection {
+				row = append(row, models.InlineKeyboardButton{Text: "✅ Квартира проверена", CallbackData: fmt.Sprintf("/inspect %d", b.ID)})
+			}
+			rows = append(rows, row)
 		}
 		if v.Offset > 0 {
 			rows = append(rows, []models.InlineKeyboardButton{{Text: "Назад", CallbackData: fmt.Sprintf("%s %d", pageCommand, max(0, v.Offset-10))}})

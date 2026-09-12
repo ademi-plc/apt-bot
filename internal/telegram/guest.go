@@ -68,7 +68,13 @@ func (h handler) guestResponse(ctx context.Context, user, chat int64, input stri
 func guestCard(b domain.Booking) (string, models.ReplyMarkup) {
 	title := "Ваша бронь"
 	if b.StayEnded {
-		return "Проживание завершено.\n\n" + b.Apartment.Name + "\n" + dates(b.Apartment, b.CheckIn, b.CheckOut) + "\nСтатус: " + statusText(b.Status), nil
+		status := statusText(b.Status)
+		thanks := ""
+		if b.Status == domain.Completed {
+			status = "Завершено"
+			thanks = "\n\nСпасибо, что выбрали нас!"
+		}
+		return "Проживание завершено.\n\n" + b.Apartment.Name + "\n" + dates(b.Apartment, b.CheckIn, b.CheckOut) + "\nСтатус: " + status + thanks, nil
 	}
 	suffix := ""
 	if b.Status == domain.Paid {

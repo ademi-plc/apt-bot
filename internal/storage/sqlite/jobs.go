@@ -68,7 +68,7 @@ func (s *OwnerStore) ClaimJob(ctx context.Context, now int64, token string, leas
 	}
 	var j domain.Job
 	err = tx.QueryRowContext(ctx, `UPDATE scheduled_jobs SET status='processing',attempts=attempts+1,lease_token=?,lease_until=?,updated_at=?
- WHERE id=(SELECT id FROM scheduled_jobs WHERE job_type IN ('access_open','checkout_reminder','checkout_reached') AND scheduled_at<=? AND attempts<? AND
+ WHERE id=(SELECT id FROM scheduled_jobs WHERE job_type IN ('access_open','checkout_reminder','checkout_reached','review_request') AND scheduled_at<=? AND attempts<? AND
  ((status='pending' AND (next_attempt_at IS NULL OR next_attempt_at<=?)) OR (status='processing' AND (lease_until IS NULL OR lease_until<=?))) ORDER BY scheduled_at,id LIMIT 1)
  RETURNING id,booking_id,job_type,scheduled_at,attempts,notification_ready,lease_token`, token, now+lease, now, now, maxAttempts, now, now).Scan(&j.ID, &j.BookingID, &j.Type, &j.ScheduledAt, &j.Attempts, &j.NotificationReady, &j.LeaseToken)
 	if errors.Is(err, sql.ErrNoRows) {

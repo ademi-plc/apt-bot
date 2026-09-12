@@ -49,6 +49,12 @@ func (s *Jobs) ProcessNext(ctx context.Context) (bool, error) {
 		send := false
 		chat := int64(0)
 		switch job.Type {
+		case domain.ReviewRequestJob:
+			if b.Status != domain.Completed || b.InspectedAt == nil || b.GuestTelegramID == nil || b.GuestChatID == nil || *b.GuestTelegramID <= 0 || *b.GuestChatID <= 0 {
+				return nil
+			}
+			send = true
+			chat = *b.GuestChatID
 		case domain.AccessOpenJob:
 			if b.AccessAvailableAt == nil || now < *b.AccessAvailableAt || now >= b.CheckOut {
 				return nil

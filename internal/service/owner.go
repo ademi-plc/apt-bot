@@ -13,6 +13,7 @@ import (
 )
 
 type OwnerStorage interface {
+	CompleteInspection(context.Context, int64, int64, int64, int64) (domain.Booking, error)
 	Apartments(context.Context) ([]domain.Apartment, error)
 	Session(context.Context, int64) (*domain.Session, error)
 	SaveSession(context.Context, domain.Session) error
@@ -25,13 +26,15 @@ type OwnerStorage interface {
 	CancelBooking(context.Context, int64, int64, int64) error
 }
 type Owner struct {
-	store   OwnerStorage
-	ownerID int64
-	now     func() time.Time
+	store       OwnerStorage
+	ownerID     int64
+	now         func() time.Time
+	reviewDelay time.Duration
 }
 
-func NewOwner(store OwnerStorage, ownerID int64) *Owner {
-	return &Owner{store: store, ownerID: ownerID, now: time.Now}
+func NewOwner(store OwnerStorage, ownerID int64, options ...AccessOptions) *Owner {
+	policy := accessOptions(options)
+	return &Owner{store: store, ownerID: ownerID, now: policy.Now, reviewDelay: policy.ReviewRequestDelay}
 }
 
 type View struct {
@@ -80,7 +83,7 @@ func (s *Owner) Handle(ctx context.Context, user int64, input string) (View, err
 	}
 	input = strings.TrimSpace(input)
 	now := s.now().Unix()
-	if input == "/cancel" || input == "Отмена" {
+	if input == "/cancel" || input == "Отмена" || input == "↩️ Отмена" {
 		return View{Kind: "cancelled_dialog"}, s.store.DeleteSession(ctx, user)
 	}
 	if input == "Ожидают проверки" || strings.HasPrefix(input, "/inspections ") {
@@ -95,8 +98,34 @@ func (s *Owner) Handle(ctx context.Context, user int64, input string) (View, err
 		items, err := s.store.Inspections(ctx, offset)
 		return View{Kind: "inspections", Bookings: items, Offset: offset}, err
 	}
-	if strings.HasPrefix(input, "/inspect ") {
-		return View{Kind: "inspection_pending"}, nil
+	if strings.HasPrefix(input, "/inspect ") || strings.HasPrefix(input, "/confirm_inspection ") {
+		parts := strings.Fields(input)
+		if len(parts) != 2 {
+			return View{}, domain.ErrChoice
+		}
+		id, err := strconv.ParseInt(parts[1], 10, 64)
+		if err != nil || id <= 0 {
+			return View{}, domain.ErrChoice
+		}
+		if parts[0] == "/confirm_inspection" {
+			b, err := s.store.CompleteInspection(ctx, user, id, now, int64(s.reviewDelay/time.Second))
+			return View{Kind: "inspection_done", Booking: b}, err
+		}
+		b, err := s.store.Booking(ctx, id)
+		if err != nil {
+			return View{}, err
+		}
+		if b.Status == domain.Completed && b.InspectedAt != nil {
+			return View{Kind: "inspection_done", Booking: b}, nil
+		}
+		if b.Status != domain.AwaitingInspection || b.CheckOut > now {
+			return View{}, domain.ErrState
+		}
+		d := domain.Session{UserID: user, Step: "inspect", Draft: domain.Draft{BookingID: id}, ExpiresAt: now + 86400}
+		if err := s.store.SaveSession(ctx, d); err != nil {
+			return View{}, err
+		}
+		return View{Kind: "inspection_confirm", Booking: b}, nil
 	}
 	if input == "Бронирования" || strings.HasPrefix(input, "/bookings ") {
 		offset := 0
@@ -170,6 +199,10 @@ func (s *Owner) Handle(ctx context.Context, user int64, input string) (View, err
 	}
 	if input == "/start" {
 		if d != nil {
+			if d.Step == "inspect" {
+				b, err := s.store.Booking(ctx, d.Draft.BookingID)
+				return View{Kind: "inspection_confirm", Booking: b}, err
+			}
 			if d.Step == "cancel_booking" {
 				b, err := s.store.Booking(ctx, d.Draft.BookingID)
 				return View{Kind: "cancel_booking", Booking: b}, err

@@ -11,6 +11,7 @@ import (
 )
 
 type Config struct {
+	ReviewRequestDelay                         time.Duration
 	CheckoutReminderBefore, WorkerPollInterval time.Duration
 	TelegramBotToken                           string
 	OwnerTelegramID                            int64
@@ -55,6 +56,7 @@ func load(getenv func(string) string) (Config, error) {
 		target            *time.Duration
 		positive          bool
 	}{
+		{"REVIEW_REQUEST_DELAY", "2h", &cfg.ReviewRequestDelay, false},
 		{"CHECKOUT_REMINDER_BEFORE", "1h", &cfg.CheckoutReminderBefore, false}, {"WORKER_POLL_INTERVAL", "10s", &cfg.WorkerPollInterval, true},
 	} {
 		value := strings.TrimSpace(getenv(item.key))

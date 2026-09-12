@@ -33,7 +33,7 @@ func TestJobMessages(t *testing.T) {
 		t.Fatal("incorrect reminder timezone")
 	}
 	menu, ok := sender.messages[2].ReplyMarkup.(*models.InlineKeyboardMarkup)
-	if !ok || menu.InlineKeyboard[0][0].Text != "Квартира проверена" {
+	if !ok || menu.InlineKeyboard[0][0].Text != "✅ Квартира проверена" {
 		t.Fatal("inspection entry missing")
 	}
 }
