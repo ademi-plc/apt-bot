@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestLoad(t *testing.T) {
@@ -54,6 +55,37 @@ func TestLoad(t *testing.T) {
 			}
 			if cfg.LogLevel != want {
 				t.Fatalf("log level = %v", cfg.LogLevel)
+			}
+		})
+	}
+}
+
+func TestAccessBeforeCheckin(t *testing.T) {
+	for _, tc := range []struct {
+		value string
+		want  time.Duration
+		bad   bool
+	}{
+		{"", 2 * time.Hour, false}, {"2h", 2 * time.Hour, false}, {"30m", 30 * time.Minute, false}, {"0s", 0, false}, {"1h30m", 90 * time.Minute, false},
+		{"-1h", 0, true}, {"invalid", 0, true}, {"2", 0, true}, {"1500ms", 0, true}, {"999999999999h", 0, true},
+	} {
+		t.Run(tc.value, func(t *testing.T) {
+			cfg, err := load(func(key string) string {
+				switch key {
+				case "TELEGRAM_BOT_TOKEN":
+					return "123:test"
+				case "OWNER_TELEGRAM_ID":
+					return "42"
+				case "ACCESS_BEFORE_CHECKIN":
+					return tc.value
+				}
+				return ""
+			})
+			if (err != nil) != tc.bad {
+				t.Fatalf("unexpected validation: %v", err)
+			}
+			if !tc.bad && cfg.AccessBeforeCheckin != tc.want {
+				t.Fatal("incorrect duration")
 			}
 		})
 	}

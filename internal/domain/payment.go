@@ -20,6 +20,6 @@ type PaymentTransaction interface {
 	PendingPayment(int64, string) (Payment, error)
 	InsertPayment(Payment) (Payment, error)
 	SavePayment(Payment) error
-	MarkPaid(int64, int64) error
+	MarkPaid(int64, int64, int64) error
 	Expire(int64, int64) error
 }

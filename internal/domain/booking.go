@@ -33,6 +33,8 @@ type Apartment struct {
 	Name, Timezone string
 }
 type Booking struct {
+	AccessAvailableAt                        *int64
+	AccessOpen                               bool
 	ID                                       int64
 	Apartment                                Apartment
 	CheckIn, CheckOut, AmountCents           int64

@@ -17,14 +17,16 @@ type PaymentStorage interface {
 	PaymentTransaction(context.Context, func(domain.PaymentTransaction) error) error
 }
 type Payments struct {
-	store    PaymentStorage
-	provider PaymentProvider
-	ownerID  int64
-	now      func() time.Time
+	store        PaymentStorage
+	provider     PaymentProvider
+	ownerID      int64
+	accessBefore time.Duration
+	now          func() time.Time
 }
 
-func NewPayments(store PaymentStorage, provider PaymentProvider, ownerID int64) *Payments {
-	return &Payments{store: store, provider: provider, ownerID: ownerID, now: time.Now}
+func NewPayments(store PaymentStorage, provider PaymentProvider, ownerID int64, options ...AccessOptions) *Payments {
+	policy := accessOptions(options)
+	return &Payments{store: store, provider: provider, ownerID: ownerID, now: policy.Now, accessBefore: policy.BeforeCheckin}
 }
 
 type PaymentResult struct {
@@ -60,6 +62,7 @@ func (s *Payments) Start(ctx context.Context, user, id int64) (domain.Payment, e
 	var p domain.Payment
 	var rejected error
 	err := s.store.PaymentTransaction(ctx, func(tx domain.PaymentTransaction) error {
+		now := s.now().Unix()
 		b, err := tx.Booking(id)
 		if errors.Is(err, domain.ErrNotFound) {
 			return domain.ErrGuestAccess
@@ -70,10 +73,10 @@ func (s *Payments) Start(ctx context.Context, user, id int64) (domain.Payment, e
 		if b.GuestTelegramID == nil || *b.GuestTelegramID != user {
 			return domain.ErrGuestAccess
 		}
-		if err := payable(b, s.now().Unix()); err != nil {
+		if err := payable(b, now); err != nil {
 			if errors.Is(err, domain.ErrPaymentExpired) {
 				rejected = err
-				return tx.Expire(id, s.now().Unix())
+				return tx.Expire(id, now)
 			}
 			return err
 		}
@@ -107,6 +110,7 @@ func (s *Payments) Start(ctx context.Context, user, id int64) (domain.Payment, e
 		return domain.Payment{}, domain.ErrPayment
 	}
 	err = s.store.PaymentTransaction(ctx, func(tx domain.PaymentTransaction) error {
+		now := s.now().Unix()
 		b, err := tx.Booking(id)
 		if err != nil {
 			return err
@@ -114,10 +118,10 @@ func (s *Payments) Start(ctx context.Context, user, id int64) (domain.Payment, e
 		if b.GuestTelegramID == nil || *b.GuestTelegramID != user {
 			return domain.ErrGuestAccess
 		}
-		if err := payable(b, s.now().Unix()); err != nil {
+		if err := payable(b, now); err != nil {
 			if errors.Is(err, domain.ErrPaymentExpired) {
 				rejected = err
-				return tx.Expire(id, s.now().Unix())
+				return tx.Expire(id, now)
 			}
 			return err
 		}
@@ -168,6 +172,7 @@ func (s *Payments) confirm(ctx context.Context, load func(domain.PaymentTransact
 	var result PaymentResult
 	var rejected error
 	err := s.store.PaymentTransaction(ctx, func(tx domain.PaymentTransaction) error {
+		now := s.now().Unix()
 		p, event, err := load(tx)
 		if errors.Is(err, domain.ErrNotFound) {
 			return domain.ErrPayment
@@ -195,20 +200,19 @@ func (s *Payments) confirm(ctx context.Context, load func(domain.PaymentTransact
 		if p.Status != "pending" {
 			return domain.ErrPayment
 		}
-		if err := payable(b, s.now().Unix()); err != nil {
+		if err := payable(b, now); err != nil {
 			if errors.Is(err, domain.ErrPaymentExpired) {
 				rejected = err
-				return tx.Expire(b.ID, s.now().Unix())
+				return tx.Expire(b.ID, now)
 			}
 			return err
 		}
-		now := s.now().Unix()
 		p.Status = "succeeded"
 		p.ConfirmedAt = &now
 		if err := tx.SavePayment(p); err != nil {
 			return err
 		}
-		if err := tx.MarkPaid(b.ID, now); err != nil {
+		if err := tx.MarkPaid(b.ID, now, b.CheckIn-int64(s.accessBefore/time.Second)); err != nil {
 			return err
 		}
 		b, err = tx.Booking(b.ID)

@@ -6,8 +6,11 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"apt-bot/internal/domain"
+	"apt-bot/internal/service"
+
 	"github.com/go-telegram/bot/models"
 )
 
@@ -32,6 +35,8 @@ func (h handler) guestResponse(ctx context.Context, user, chat int64, input stri
 	var b domain.Booking
 	var err error
 	switch {
+	case strings.HasPrefix(input, "/stay "):
+		return h.stayResponse(ctx, user, input)
 	case strings.HasPrefix(input, "/start "):
 		b, err = h.guest.Bind(ctx, user, chat, strings.TrimPrefix(input, "/start "))
 	case input == "/start":
@@ -66,8 +71,17 @@ func guestCard(b domain.Booking) (string, models.ReplyMarkup) {
 	if b.Status == domain.Paid {
 		title = "✅ Оплата подтверждена"
 		suffix = "\n\nИнструкции по заселению станут доступны позднее."
+		if b.AccessAvailableAt != nil {
+			loc, err := time.LoadLocation(b.Apartment.Timezone)
+			if err == nil {
+				suffix = "\n\nДанные для заселения станут доступны:\n" + time.Unix(*b.AccessAvailableAt, 0).In(loc).Format(service.DateLayout)
+			}
+		}
 	}
 	text := fmt.Sprintf("%s\n\n%s\n%s\nСумма: %s\nСтатус: %s", title, b.Apartment.Name, dates(b.Apartment, b.CheckIn, b.CheckOut), money(b.AmountCents), statusText(b.Status)) + suffix
+	if b.AccessOpen {
+		return text, stayKeyboard(b.ID)
+	}
 	if b.Status == domain.PendingPayment {
 		return text, &models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{{Text: "Оплатить", CallbackData: fmt.Sprintf("/pay %d", b.ID)}}}}
 	}

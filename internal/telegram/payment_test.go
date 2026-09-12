@@ -72,7 +72,7 @@ func TestTelegramMockPayment(t *testing.T) {
 		t.Fatal("guest and owner should be notified")
 	}
 	guestMessage := sender.messages[before]
-	if guestMessage.ChatID != int64(99) || !strings.Contains(guestMessage.Text, "✅ Оплата подтверждена") || !strings.Contains(guestMessage.Text, "Статус: Оплачено") || !strings.Contains(guestMessage.Text, "Инструкции по заселению станут доступны позднее.") {
+	if guestMessage.ChatID != int64(99) || !strings.Contains(guestMessage.Text, "✅ Оплата подтверждена") || !strings.Contains(guestMessage.Text, "Статус: Оплачено") || !strings.Contains(guestMessage.Text, "Данные для заселения станут доступны:") {
 		t.Fatal("wrong guest confirmation")
 	}
 	if guestMessage.ReplyMarkup != nil {

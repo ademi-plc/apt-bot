@@ -7,13 +7,15 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type Config struct {
-	TelegramBotToken string
-	OwnerTelegramID  int64
-	LogLevel         slog.Level
-	SQLitePath       string
+	TelegramBotToken    string
+	OwnerTelegramID     int64
+	LogLevel            slog.Level
+	SQLitePath          string
+	AccessBeforeCheckin time.Duration
 }
 
 // Load reads configuration from the process environment; it does not read .env files.
@@ -38,6 +40,14 @@ func load(getenv func(string) string) (Config, error) {
 	}
 	if strings.ContainsRune(cfg.SQLitePath, 0) || cfg.SQLitePath == ":memory:" || strings.HasPrefix(cfg.SQLitePath, "file:") {
 		return Config{}, fmt.Errorf("SQLITE_PATH must be a filesystem path")
+	}
+	value := strings.TrimSpace(getenv("ACCESS_BEFORE_CHECKIN"))
+	if value == "" {
+		value = "2h"
+	}
+	cfg.AccessBeforeCheckin, err = time.ParseDuration(value)
+	if err != nil || cfg.AccessBeforeCheckin < 0 || cfg.AccessBeforeCheckin%time.Second != 0 {
+		return Config{}, fmt.Errorf("ACCESS_BEFORE_CHECKIN must be a non-negative duration in whole seconds")
 	}
 	switch strings.ToUpper(strings.TrimSpace(getenv("LOG_LEVEL"))) {
 	case "", "INFO":

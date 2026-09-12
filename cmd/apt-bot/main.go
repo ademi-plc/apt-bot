@@ -48,7 +48,8 @@ func run() int {
 		return 1
 	}
 	logger.Info("database ready")
-	if err := telegram.Run(ctx, cfg, logger, service.NewOwner(sqlite.NewOwnerStore(db), cfg.OwnerTelegramID), service.NewGuest(sqlite.NewOwnerStore(db), cfg.OwnerTelegramID), service.NewPayments(sqlite.NewOwnerStore(db), mock.Provider{}, cfg.OwnerTelegramID)); err != nil {
+	policy := service.AccessOptions{BeforeCheckin: cfg.AccessBeforeCheckin}
+	if err := telegram.Run(ctx, cfg, logger, service.NewOwner(sqlite.NewOwnerStore(db), cfg.OwnerTelegramID), service.NewGuest(sqlite.NewOwnerStore(db), cfg.OwnerTelegramID, policy), service.NewPayments(sqlite.NewOwnerStore(db), mock.Provider{}, cfg.OwnerTelegramID, policy)); err != nil {
 		logger.Error("bot stopped", "error", err)
 		return 1
 	}

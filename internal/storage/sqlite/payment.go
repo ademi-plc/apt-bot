@@ -63,8 +63,8 @@ func (t *paymentTx) SavePayment(p domain.Payment) error {
 	_, err := t.tx.ExecContext(t.ctx, "UPDATE payments SET provider_payment_id=NULLIF(?,''),status=?,confirmed_at=?,updated_at=unixepoch() WHERE id=?", p.ExternalID, p.Status, p.ConfirmedAt, p.ID)
 	return err
 }
-func (t *paymentTx) MarkPaid(id, now int64) error {
-	_, err := t.tx.ExecContext(t.ctx, "UPDATE bookings SET status='paid',paid_at=?,updated_at=? WHERE id=?", now, now, id)
+func (t *paymentTx) MarkPaid(id, now, accessAt int64) error {
+	_, err := t.tx.ExecContext(t.ctx, "UPDATE bookings SET status='paid',paid_at=?,updated_at=?,access_available_at=COALESCE(access_available_at,?) WHERE id=?", now, now, accessAt, id)
 	return err
 }
 func (t *paymentTx) Expire(id, now int64) error {
