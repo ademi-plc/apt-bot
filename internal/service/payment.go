@@ -1,31 +1,28 @@
 package service
 
 import (
+	"apt-bot/internal/payment"
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"apt-bot/internal/domain"
 )
 
-type PaymentProvider interface {
-	Name() string
-	// Create must use Payment.ID as a stable idempotency key on retries.
-	Create(context.Context, domain.Payment) (string, error)
-}
 type PaymentStorage interface {
 	PaymentTransaction(context.Context, func(domain.PaymentTransaction) error) error
 }
 type Payments struct {
 	store          PaymentStorage
-	provider       PaymentProvider
+	provider       payment.PaymentCreator
 	ownerID        int64
 	accessBefore   time.Duration
 	reminderBefore time.Duration
 	now            func() time.Time
 }
 
-func NewPayments(store PaymentStorage, provider PaymentProvider, ownerID int64, options ...AccessOptions) *Payments {
+func NewPayments(store PaymentStorage, provider payment.PaymentCreator, ownerID int64, options ...AccessOptions) *Payments {
 	policy := accessOptions(options)
 	return &Payments{store: store, provider: provider, ownerID: ownerID, now: policy.Now, accessBefore: policy.BeforeCheckin, reminderBefore: policy.CheckoutReminderBefore}
 }
@@ -103,11 +100,12 @@ func (s *Payments) Start(ctx context.Context, user, id int64) (domain.Payment, e
 		return p, nil
 	}
 	// No network calls inside the SQL transaction. A crash here is retried with the same local ID.
-	external, err := s.provider.Create(ctx, p)
+	result, err := s.provider.CreatePayment(ctx, payment.CreatePaymentRequest{PaymentID: p.ID, Operation: payment.Operation{Key: fmt.Sprintf("stay:%d:create", p.ID), BookingID: p.BookingID, AmountCents: p.AmountCents, Currency: p.Currency}})
 	if err != nil {
-		return domain.Payment{}, err
+		return domain.Payment{}, payment.SafeError(err)
 	}
-	if external == "" {
+	external := result.ExternalID
+	if external == "" || (result.Status != payment.Pending && result.Status != payment.Succeeded) {
 		return domain.Payment{}, domain.ErrPayment
 	}
 	err = s.store.PaymentTransaction(ctx, func(tx domain.PaymentTransaction) error {
@@ -137,6 +135,7 @@ func (s *Payments) Start(ctx context.Context, user, id int64) (domain.Payment, e
 			return domain.ErrPayment
 		}
 		p.ExternalID = external
+		p.PaymentURL = result.PaymentURL
 		return tx.SavePayment(p)
 	})
 	if err != nil {

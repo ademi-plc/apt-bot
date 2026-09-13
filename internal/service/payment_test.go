@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"apt-bot/internal/domain"
+	"apt-bot/internal/payment"
 	"apt-bot/internal/payment/mock"
 	"apt-bot/internal/storage/sqlite"
 )
@@ -237,12 +238,12 @@ func TestConcurrentPaymentStartAndConfirm(t *testing.T) {
 type flakyProvider struct{ fail bool }
 
 func (*flakyProvider) Name() string { return "mock" }
-func (p *flakyProvider) Create(ctx context.Context, payment domain.Payment) (string, error) {
+func (p *flakyProvider) CreatePayment(ctx context.Context, request payment.CreatePaymentRequest) (payment.PaymentResult, error) {
 	if p.fail {
 		p.fail = false
-		return "", errors.New("temporary failure")
+		return payment.PaymentResult{}, payment.ErrRetryable
 	}
-	return (mock.Provider{}).Create(ctx, payment)
+	return (mock.Provider{}).CreatePayment(ctx, request)
 }
 func TestProviderRetryAfterRestart(t *testing.T) {
 	s, db, _ := paymentFixture(t)
@@ -279,5 +280,29 @@ func TestConfirmationRollsBackBothRecords(t *testing.T) {
 	}
 	if err := db.QueryRow("SELECT status,paid_at FROM bookings WHERE id=1").Scan(&status, &confirmed); err != nil || status != "pending_payment" || confirmed.Valid {
 		t.Fatal("partial booking commit", err)
+	}
+}
+
+type redirectProvider struct {
+	mock.Provider
+	calls int
+}
+
+func (p *redirectProvider) CreatePayment(ctx context.Context, r payment.CreatePaymentRequest) (payment.PaymentResult, error) {
+	p.calls++
+	out, err := p.Provider.CreatePayment(ctx, r)
+	out.PaymentURL = "https://payments.invalid/checkout?sensitive=example"
+	return out, err
+}
+func TestPaymentRedirectSurvivesRetry(t *testing.T) {
+	s, db, _ := paymentFixture(t)
+	p := &redirectProvider{}
+	s.provider = p
+	first := startPayment(t, s)
+	restarted := NewPayments(sqlite.NewOwnerStore(db), p, ownerID)
+	restarted.now = s.now
+	again := startPayment(t, restarted)
+	if first.PaymentURL == "" || first.PaymentURL != again.PaymentURL || first.ExternalID != again.ExternalID || p.calls != 1 {
+		t.Fatal("checkout result not persisted")
 	}
 }

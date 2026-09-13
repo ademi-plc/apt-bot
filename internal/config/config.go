@@ -12,6 +12,7 @@ import (
 )
 
 type Config struct {
+	DepositInspectionWindow                    time.Duration
 	AppEnv, HTTPAddr                           string
 	ReviewRequestDelay                         time.Duration
 	CheckoutReminderBefore, WorkerPollInterval time.Duration
@@ -75,6 +76,7 @@ func load(getenv func(string) string) (Config, error) {
 		target            *time.Duration
 		positive          bool
 	}{
+		{"DEPOSIT_INSPECTION_WINDOW", "6h", &cfg.DepositInspectionWindow, true},
 		{"REVIEW_REQUEST_DELAY", "2h", &cfg.ReviewRequestDelay, false},
 		{"CHECKOUT_REMINDER_BEFORE", "1h", &cfg.CheckoutReminderBefore, false}, {"WORKER_POLL_INTERVAL", "10s", &cfg.WorkerPollInterval, true},
 	} {

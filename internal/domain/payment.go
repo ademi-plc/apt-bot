@@ -6,6 +6,7 @@ var ErrPayment = errors.New("Платёж недоступен или не со�
 var ErrPaymentExpired = errors.New("Срок оплаты истёк. Бронь больше не активна")
 
 type Payment struct {
+	PaymentURL                             string
 	ID, BookingID, AmountCents             int64
 	Provider, ExternalID, Currency, Status string
 	ConfirmedAt                            *int64

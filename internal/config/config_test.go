@@ -137,3 +137,25 @@ func TestEnvironmentAndHTTPValidation(t *testing.T) {
 		})
 	}
 }
+
+func TestDepositInspectionWindow(t *testing.T) {
+	for _, environment := range []string{"development", "production"} {
+		for _, value := range []string{"", "6h", "30s", "0s", "-1h", "bad", "1.5s"} {
+			values := map[string]string{"APP_ENV": environment, "TELEGRAM_BOT_TOKEN": "123:example", "OWNER_TELEGRAM_ID": "42", "DEPOSIT_INSPECTION_WINDOW": value}
+			cfg, err := load(func(k string) string { return values[k] })
+			valid := value == "" || value == "6h" || value == "30s"
+			if (err == nil) != valid {
+				t.Fatalf("%s/%s: validation mismatch", environment, value)
+			}
+			if valid {
+				want := 6 * time.Hour
+				if value == "30s" {
+					want = 30 * time.Second
+				}
+				if cfg.DepositInspectionWindow != want {
+					t.Fatal("wrong duration")
+				}
+			}
+		}
+	}
+}

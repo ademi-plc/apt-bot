@@ -32,11 +32,11 @@ func (t *paymentTx) Booking(id int64) (domain.Booking, error) {
 	return scanBooking(t.tx.QueryRowContext(t.ctx, bookingSelect+" WHERE b.id=?", id))
 }
 
-const paymentSelect = "SELECT id,booking_id,provider,COALESCE(provider_payment_id,''),amount_cents,currency,status,confirmed_at FROM payments"
+const paymentSelect = "SELECT id,booking_id,provider,COALESCE(provider_payment_id,''),amount_cents,currency,status,confirmed_at,payment_url FROM payments"
 
 func scanPayment(s scanner) (domain.Payment, error) {
 	var p domain.Payment
-	err := s.Scan(&p.ID, &p.BookingID, &p.Provider, &p.ExternalID, &p.AmountCents, &p.Currency, &p.Status, &p.ConfirmedAt)
+	err := s.Scan(&p.ID, &p.BookingID, &p.Provider, &p.ExternalID, &p.AmountCents, &p.Currency, &p.Status, &p.ConfirmedAt, &p.PaymentURL)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = domain.ErrNotFound
 	}
@@ -60,7 +60,7 @@ func (t *paymentTx) InsertPayment(p domain.Payment) (domain.Payment, error) {
 	return p, err
 }
 func (t *paymentTx) SavePayment(p domain.Payment) error {
-	_, err := t.tx.ExecContext(t.ctx, "UPDATE payments SET provider_payment_id=NULLIF(?,''),status=?,confirmed_at=?,updated_at=unixepoch() WHERE id=?", p.ExternalID, p.Status, p.ConfirmedAt, p.ID)
+	_, err := t.tx.ExecContext(t.ctx, "UPDATE payments SET provider_payment_id=NULLIF(?,''),status=?,confirmed_at=?,payment_url=?,updated_at=unixepoch() WHERE id=?", p.ExternalID, p.Status, p.ConfirmedAt, p.PaymentURL, p.ID)
 	return err
 }
 func (t *paymentTx) MarkPaid(id, now, accessAt int64) error {
