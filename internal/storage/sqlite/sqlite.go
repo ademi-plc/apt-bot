@@ -27,6 +27,14 @@ func Open(ctx context.Context, path string) (*sql.DB, error) {
 	if err := os.MkdirAll(filepath.Dir(abs), 0700); err != nil {
 		return nil, fmt.Errorf("create SQLite directory: %w", err)
 	}
+	// Restrict newly created database files even when the caller uses a shared directory.
+	file, err := os.OpenFile(abs, os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return nil, fmt.Errorf("create SQLite file: %w", err)
+	}
+	if err := file.Close(); err != nil {
+		return nil, fmt.Errorf("close SQLite file: %w", err)
+	}
 	// DSN pragmas apply to every connection, including replacement connections.
 	u := url.URL{Scheme: "file", Path: filepath.ToSlash(abs)}
 	q := u.Query()

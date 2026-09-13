@@ -33,3 +33,15 @@ func TestRunCancellation(t *testing.T) {
 		t.Fatal("worker did not run immediately")
 	}
 }
+
+type panicProcessor struct{ cancel context.CancelFunc }
+
+func (p panicProcessor) ProcessNext(context.Context) (bool, error) {
+	p.cancel()
+	panic("secret worker payload")
+}
+func TestWorkerRecoversAndStops(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	Run(ctx, time.Hour, panicProcessor{cancel}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+}

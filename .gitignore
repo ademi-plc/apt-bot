@@ -11,3 +11,6 @@
 *.sqlite3-*
 *.log
 coverage.out
+
+/apt-bot
+/backups/

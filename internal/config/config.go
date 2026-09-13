@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"log/slog"
+	"net"
 	"os"
 	"regexp"
 	"strconv"
@@ -11,6 +12,7 @@ import (
 )
 
 type Config struct {
+	AppEnv, HTTPAddr                           string
 	ReviewRequestDelay                         time.Duration
 	CheckoutReminderBefore, WorkerPollInterval time.Duration
 	TelegramBotToken                           string
@@ -27,6 +29,23 @@ func Load() (Config, error) {
 
 func load(getenv func(string) string) (Config, error) {
 	var cfg Config
+	cfg.AppEnv = strings.TrimSpace(getenv("APP_ENV"))
+	if cfg.AppEnv == "" {
+		cfg.AppEnv = "development"
+	}
+	if cfg.AppEnv != "development" && cfg.AppEnv != "production" {
+		return Config{}, fmt.Errorf("APP_ENV must be development or production")
+	}
+	cfg.HTTPAddr = strings.TrimSpace(getenv("HTTP_ADDR"))
+	if cfg.HTTPAddr == "" {
+		cfg.HTTPAddr = ":8080"
+	}
+	_, port, addrErr := net.SplitHostPort(cfg.HTTPAddr)
+	n, portErr := strconv.Atoi(port)
+	if addrErr != nil || portErr != nil || n < 1 || n > 65535 {
+		return Config{}, fmt.Errorf("HTTP_ADDR must be host:port with port 1..65535")
+	}
+
 	cfg.TelegramBotToken = strings.TrimSpace(getenv("TELEGRAM_BOT_TOKEN"))
 	if !regexp.MustCompile(`^[0-9]+:[A-Za-z0-9_-]+$`).MatchString(cfg.TelegramBotToken) {
 		return Config{}, fmt.Errorf("TELEGRAM_BOT_TOKEN must be a non-empty Telegram bot token")

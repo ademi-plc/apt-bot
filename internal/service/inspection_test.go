@@ -55,8 +55,8 @@ func TestInspectionTransaction(t *testing.T) {
 	if len(act(t, o, "Ожидают проверки").Bookings) != 0 {
 		t.Fatal("completed still awaiting inspection")
 	}
-	if list := act(t, o, "Бронирования").Bookings; len(list) != 1 || list[0].Status != domain.Completed {
-		t.Fatal("completed not shown in general list")
+	if list := act(t, o, "📚 История").Bookings; len(list) != 1 || list[0].Status != domain.Completed {
+		t.Fatal("completed not shown in history")
 	}
 	for _, input := range []string{"/inspect 1", "/confirm_inspection 1"} {
 		if _, err := o.Handle(t.Context(), 99, input); !errors.Is(err, domain.ErrForbidden) {

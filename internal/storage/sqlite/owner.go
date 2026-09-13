@@ -71,7 +71,15 @@ func (s *OwnerStore) Booking(ctx context.Context, id int64) (domain.Booking, err
 	return scanBooking(s.db.QueryRowContext(ctx, bookingSelect+" WHERE b.id=?", id))
 }
 func (s *OwnerStore) Bookings(ctx context.Context, offset int) ([]domain.Booking, error) {
-	rows, err := s.db.QueryContext(ctx, bookingSelect+" WHERE b.status IN ('pending_payment','paid','access_available','awaiting_inspection','completed') ORDER BY b.check_in_at,b.id LIMIT 10 OFFSET ?", offset)
+	return s.bookingList(ctx, offset, "'pending_payment','paid','access_available'")
+}
+func (s *OwnerStore) History(ctx context.Context, offset int) ([]domain.Booking, error) {
+	return s.bookingList(ctx, offset, "'completed','cancelled','expired'")
+}
+
+// statuses consists only of the fixed SQL literals supplied above.
+func (s *OwnerStore) bookingList(ctx context.Context, offset int, statuses string) ([]domain.Booking, error) {
+	rows, err := s.db.QueryContext(ctx, bookingSelect+" WHERE b.status IN ("+statuses+") ORDER BY b.check_in_at,b.id LIMIT 10 OFFSET ?", offset)
 	if err != nil {
 		return nil, err
 	}

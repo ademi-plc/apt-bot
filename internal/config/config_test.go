@@ -119,3 +119,21 @@ func TestWorkerDurations(t *testing.T) {
 		})
 	}
 }
+
+func TestEnvironmentAndHTTPValidation(t *testing.T) {
+	for _, tc := range []struct {
+		key, value string
+		bad        bool
+	}{
+		{"APP_ENV", "development", false}, {"APP_ENV", "production", false}, {"APP_ENV", "staging", true}, {"HTTP_ADDR", ":8080", false}, {"HTTP_ADDR", "127.0.0.1:8081", false}, {"HTTP_ADDR", "[::1]:8080", false}, {"HTTP_ADDR", "localhost", true}, {"HTTP_ADDR", ":0", true}, {"HTTP_ADDR", ":65536", true},
+	} {
+		t.Run(tc.key+tc.value, func(t *testing.T) {
+			values := map[string]string{"TELEGRAM_BOT_TOKEN": "123:example", "OWNER_TELEGRAM_ID": "42"}
+			values[tc.key] = tc.value
+			_, err := load(func(k string) string { return values[k] })
+			if (err != nil) != tc.bad {
+				t.Fatal("validation mismatch", err)
+			}
+		})
+	}
+}

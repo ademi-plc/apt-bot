@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"apt-bot/internal/domain"
+	"apt-bot/internal/safelog"
 	"apt-bot/internal/service"
 
 	"github.com/go-telegram/bot"
@@ -15,6 +16,10 @@ import (
 )
 
 func (h handler) respond(ctx context.Context, sender messageSender, user, chat int64, input string) {
+	defer safelog.Recover(h.logger, "telegram handler")
+	if ctx.Err() != nil {
+		return
+	}
 	text := "Используйте персональную ссылку бронирования"
 	var markup models.ReplyMarkup
 	input = normalizeCommand(input, h.username)
@@ -27,7 +32,19 @@ func (h handler) respond(ctx context.Context, sender messageSender, user, chat i
 		if strings.HasPrefix(input, "/start ") {
 			ownerInput = "/start"
 		}
-		view, err := h.owner.Handle(ctx, user, ownerInput)
+		var view service.View
+		var err error
+		handled := false
+		if h.apartments != nil {
+			var av service.ApartmentView
+			av, handled, err = h.apartments.Handle(ctx, user, ownerInput)
+			if handled && err == nil {
+				text, markup = renderApartment(av)
+			}
+		}
+		if !handled {
+			view, err = h.owner.Handle(ctx, user, ownerInput)
+		}
 		if err != nil {
 			text = "Не удалось выполнить действие. Попробуйте ещё раз или используйте /cancel."
 			for _, known := range []error{domain.ErrForbidden, domain.ErrNotFound, domain.ErrConflict, domain.ErrState, domain.ErrDate, domain.ErrPast, domain.ErrOrder, domain.ErrAmount, domain.ErrChoice} {
@@ -37,7 +54,7 @@ func (h handler) respond(ctx context.Context, sender messageSender, user, chat i
 				}
 			}
 			h.logger.Error("owner action failed", "error_type", fmt.Sprintf("%T", err))
-		} else {
+		} else if !handled {
 			text, markup = render(view)
 			if view.InviteToken != "" {
 				text += "\n\nПерсональная ссылка гостя:\nhttps://t.me/" + h.username + "?start=" + view.InviteToken
@@ -49,17 +66,32 @@ func (h handler) respond(ctx context.Context, sender messageSender, user, chat i
 	}
 	sendCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	if _, err := sender.SendMessage(sendCtx, &bot.SendMessageParams{ChatID: chat, Text: text, ReplyMarkup: markup}); err != nil && ctx.Err() == nil {
-		h.logger.Error("telegram reply failed", "error_type", fmt.Sprintf("%T", err))
+	// Bound each message in UTF-16 units as well as Unicode code points.
+	chunks := []rune(text)
+	for len(chunks) > 0 {
+		end := min(2000, len(chunks))
+		partMarkup := markup
+		if end < len(chunks) {
+			partMarkup = nil
+		}
+		if _, err := sender.SendMessage(sendCtx, &bot.SendMessageParams{ChatID: chat, Text: string(chunks[:end]), ReplyMarkup: partMarkup}); err != nil {
+			if ctx.Err() == nil {
+				h.logger.Error("telegram reply failed", "error_type", fmt.Sprintf("%T", err))
+			}
+			return
+		}
+		chunks = chunks[end:]
 	}
+
 }
 func keyboard(choices ...string) models.ReplyMarkup {
 	rows := [][]models.KeyboardButton{}
 	for _, choice := range choices {
 		rows = append(rows, []models.KeyboardButton{{Text: choice}})
 	}
-	rows = append(rows, []models.KeyboardButton{{Text: "Создать бронь"}, {Text: "Бронирования"}})
-	rows = append(rows, []models.KeyboardButton{{Text: "Ожидают проверки"}})
+	rows = append(rows, []models.KeyboardButton{{Text: "Создать бронь"}, {Text: "📅 Бронирования"}})
+	rows = append(rows, []models.KeyboardButton{{Text: "🧹 Ожидают проверки"}, {Text: "🏠 Квартиры"}})
+	rows = append(rows, []models.KeyboardButton{{Text: "📚 История"}})
 	return &models.ReplyKeyboardMarkup{Keyboard: rows, ResizeKeyboard: true}
 }
 func statusText(s domain.Status) string {
@@ -125,13 +157,19 @@ func render(v service.View) (string, models.ReplyMarkup) {
 		return summary(v.Booking), keyboard()
 	case "cancel_booking":
 		return "Отменить эту бронь?\n\n" + summary(v.Booking), keyboard("Да, отменить бронь", "Отмена")
-	case "list", "inspections":
+	case "list", "inspections", "history":
 		pageCommand := "/bookings"
+		if v.Kind == "history" {
+			pageCommand = "/history"
+		}
 		if v.Kind == "inspections" {
 			pageCommand = "/inspections"
 		}
 		if len(v.Bookings) == 0 {
-			return "Актуальных броней на этой странице нет", keyboard()
+			if v.Offset > 0 {
+				return "Бронирований на этой странице нет", &models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{{Text: "Назад", CallbackData: fmt.Sprintf("%s %d", pageCommand, max(0, v.Offset-10))}}}}
+			}
+			return "Бронирований на этой странице нет", keyboard()
 		}
 		var cards []string
 		rows := [][]models.InlineKeyboardButton{}

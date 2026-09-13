@@ -1,6 +1,7 @@
 package telegram
 
 import (
+	"apt-bot/internal/safelog"
 	"apt-bot/internal/worker"
 	"context"
 	"fmt"
@@ -16,7 +17,9 @@ import (
 )
 
 // Run checks the token and starts long polling until ctx is cancelled.
-func Run(ctx context.Context, cfg config.Config, logger *slog.Logger, owner *service.Owner, guest *service.Guest, payments *service.Payments, jobStore service.JobStorage) error {
+func Run(ctx context.Context, cfg config.Config, logger *slog.Logger, owner *service.Owner, guest *service.Guest, payments *service.Payments, jobStore service.JobStorage, apartments *service.ApartmentAdmin, ready func()) error {
+	ctx, cancelRun := context.WithCancel(ctx)
+	defer cancelRun()
 	b, err := bot.New(cfg.TelegramBotToken,
 		bot.WithSkipGetMe(),
 		bot.WithNotAsyncHandlers(),
@@ -44,7 +47,7 @@ func Run(ctx context.Context, cfg config.Config, logger *slog.Logger, owner *ser
 	if me.Username == "" {
 		return fmt.Errorf("telegram bot username is missing")
 	}
-	h := handler{ownerID: cfg.OwnerTelegramID, logger: logger, owner: owner, guest: guest, payments: payments, username: me.Username}
+	h := handler{ownerID: cfg.OwnerTelegramID, logger: logger, owner: owner, guest: guest, payments: payments, username: me.Username, apartments: apartments}
 	b.RegisterHandlerMatchFunc(func(update *models.Update) bool { return update.Message != nil }, func(ctx context.Context, b *bot.Bot, update *models.Update) {
 		if update.Message == nil {
 			return
@@ -52,6 +55,7 @@ func Run(ctx context.Context, cfg config.Config, logger *slog.Logger, owner *ser
 		h.start(ctx, b, update)
 	})
 	b.RegisterHandlerMatchFunc(func(update *models.Update) bool { return update.CallbackQuery != nil }, func(ctx context.Context, b *bot.Bot, update *models.Update) {
+		defer safelog.Recover(logger, "telegram callback")
 		q := update.CallbackQuery
 		ackCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
@@ -67,7 +71,11 @@ func Run(ctx context.Context, cfg config.Config, logger *slog.Logger, owner *ser
 	wg.Go(func() {
 		worker.Run(ctx, cfg.WorkerPollInterval, service.NewJobs(jobStore, jobNotifier{sender: b}, cfg.OwnerTelegramID, nil), logger)
 	})
-	defer wg.Wait()
+	defer func() { cancelRun(); wg.Wait() }()
+	logger.Info("worker started")
+	if ready != nil {
+		ready()
+	}
 	logger.Info("telegram long polling started")
 	b.Start(ctx)
 	return nil
@@ -78,12 +86,13 @@ type messageSender interface {
 }
 
 type handler struct {
-	ownerID  int64
-	logger   *slog.Logger
-	owner    *service.Owner
-	guest    *service.Guest
-	payments *service.Payments
-	username string
+	apartments *service.ApartmentAdmin
+	ownerID    int64
+	logger     *slog.Logger
+	owner      *service.Owner
+	guest      *service.Guest
+	payments   *service.Payments
+	username   string
 }
 
 func (h handler) start(ctx context.Context, sender messageSender, update *models.Update) {

@@ -22,6 +22,7 @@ type OwnerStorage interface {
 	IssueInvite(context.Context, int64, string, int64) (domain.Booking, error)
 	Inspections(context.Context, int) ([]domain.Booking, error)
 	Bookings(context.Context, int) ([]domain.Booking, error)
+	History(context.Context, int) ([]domain.Booking, error)
 	Booking(context.Context, int64) (domain.Booking, error)
 	CancelBooking(context.Context, int64, int64, int64) error
 }
@@ -82,6 +83,12 @@ func (s *Owner) Handle(ctx context.Context, user int64, input string) (View, err
 		return View{}, domain.ErrForbidden
 	}
 	input = strings.TrimSpace(input)
+	switch input {
+	case "📅 Бронирования":
+		input = "Бронирования"
+	case "🧹 Ожидают проверки":
+		input = "Ожидают проверки"
+	}
 	now := s.now().Unix()
 	if input == "/cancel" || input == "Отмена" || input == "↩️ Отмена" {
 		return View{Kind: "cancelled_dialog"}, s.store.DeleteSession(ctx, user)
@@ -126,6 +133,18 @@ func (s *Owner) Handle(ctx context.Context, user int64, input string) (View, err
 			return View{}, err
 		}
 		return View{Kind: "inspection_confirm", Booking: b}, nil
+	}
+	if input == "📚 История" || strings.HasPrefix(input, "/history ") {
+		offset := 0
+		if input != "📚 История" {
+			n, err := strconv.Atoi(strings.TrimPrefix(input, "/history "))
+			if err != nil || n < 0 {
+				return View{}, domain.ErrChoice
+			}
+			offset = n
+		}
+		list, err := s.store.History(ctx, offset)
+		return View{Kind: "history", Bookings: list, Offset: offset}, err
 	}
 	if input == "Бронирования" || strings.HasPrefix(input, "/bookings ") {
 		offset := 0
